@@ -25,6 +25,13 @@
   let code = new URLSearchParams(location.search).get("code") || ls.get("nb_code") || "";
   if (code) ls.set("nb_code", code);
 
+  // one demo per browser: its own orders, settings and memory on the server (--per-visitor)
+  let demo = new URLSearchParams(location.search).get("demo") || ls.get("nb_demo") || "";
+  if (!/^[A-Za-z0-9_-]{8,40}$/.test(demo)) {
+    demo = "d" + Math.random().toString(36).slice(2, 12) + Date.now().toString(36);
+  }
+  ls.set("nb_demo", demo);
+
   let ws = null, lastSynced = null;
   let audioCtx = null, micStream = null, analyser = null;
   let recorder = null, recording = false, recTimer = null;
@@ -219,7 +226,8 @@
   function connect() {
     if (!code) return;
     const url = (location.protocol === "https:" ? "wss://" : "ws://") + location.host +
-      "/ws?role=" + ROLE + "&code=" + encodeURIComponent(code);
+      "/ws?role=" + ROLE + "&code=" + encodeURIComponent(code) +
+      "&demo=" + encodeURIComponent(demo);
     ws = new WebSocket(url);
     playQueue.clear(); nextPlay = 1; lastSayId = 0;
     ws.onmessage = (ev) => handle(JSON.parse(ev.data));

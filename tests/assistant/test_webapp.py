@@ -418,3 +418,25 @@ def test_service_is_served_as_bapmajung(neulbab_client):
     )  # a made-up district in the sample address, not the service name
     manifest = neulbab_client.get("/manifest.webmanifest").json()
     assert manifest["name"] == manifest["short_name"] == "밥마중"
+
+
+def test_per_visitor_demo_families_are_separate(app_dir):
+    """--per-visitor (public QR demo): each browser's demo id gets its own orders."""
+    from mobile_world.assistant.webapp.server import Families
+
+    families = Families(lambda: Family(MockNeulbabApp(load_data(app_dir), tz=ZoneInfo("Asia/Seoul"))))
+    cfg = WebConfig(access_code="123456", filler_after_sec=None)
+    web = create_app(families, cfg, FakeVoice(), agent_factory=lambda tools, role: OrderAgent(tools, role))
+    with TestClient(web) as c:
+        with c.websocket_connect("/ws?code=123456&role=parent&demo=visitorAAAA1") as a:
+            a.send_json({"type": "text", "text": "미역국 시켜 줘"})
+            recv_until(a, "listen")
+            a.send_json({"type": "text", "text": "네"})
+            done, _ = recv_until(a, "done")
+            assert done["reply"].startswith("미역국 정식을 주문했어요")
+        with c.websocket_connect("/ws?code=123456&role=parent&demo=visitorBBBB2") as b:
+            sync = b.receive_json()
+            assert sync["type"] == "sync" and sync["orders"] == []  # B sees none of A's orders
+        with c.websocket_connect("/ws?code=123456&role=guardian&demo=visitorAAAA1") as a2:
+            assert len(a2.receive_json()["orders"]) == 1  # same browser id: same family
+    assert len(families.items) == 2

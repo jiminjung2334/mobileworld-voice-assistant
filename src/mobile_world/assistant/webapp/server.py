@@ -26,6 +26,7 @@ import queue
 import re
 import secrets
 import threading
+import time
 from collections.abc import Callable
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -388,6 +389,54 @@ class Family:
         }
 
 
+DEMO_ID = re.compile(r"[A-Za-z0-9_-]{8,40}")
+
+
+class Families:
+    """One ``Family`` per visitor, keyed by the ``demo`` id each browser keeps.
+
+    For a public demo (a QR code on a slide): visitors never see or change each other's
+    orders, settings or 어르신 memory, and nothing piles up. Each family is kept in memory
+    only and dropped after ``max_idle_sec`` with no phone connected."""
+
+    def __init__(self, make: Callable[[], Family], max_idle_sec: float = 3 * 3600, limit: int = 300):
+        self.make, self.max_idle_sec, self.limit = make, max_idle_sec, limit
+        self.items: dict[str, tuple[Family, list[float]]] = {}
+        self.lock = threading.Lock()
+
+    def get(self, demo_id: str | None) -> Family:
+        now = time.monotonic()
+        if not demo_id or not DEMO_ID.fullmatch(demo_id):
+            demo_id = "anon-" + secrets.token_urlsafe(9)  # old page without an id: its own family
+        with self.lock:
+            self._prune(now)
+            if demo_id not in self.items:
+                if len(self.items) >= self.limit:  # drop the least recently used idle one
+                    idle = [k for k, (f, _) in self.items.items() if not f.connections]
+                    if idle:
+                        del self.items[min(idle, key=lambda k: self.items[k][1][0])]
+                self.items[demo_id] = (self.make(), [now])
+                logger.info(f"[web] new demo family ({len(self.items)} active)")
+            family, used = self.items[demo_id]
+            used[0] = now
+            return family
+
+    def touch(self, family: Family) -> None:
+        with self.lock:
+            for f, used in self.items.values():
+                if f is family:
+                    used[0] = time.monotonic()
+
+    def _prune(self, now: float) -> None:
+        old = [
+            k
+            for k, (f, used) in self.items.items()
+            if not f.connections and now - used[0] > self.max_idle_sec
+        ]
+        for k in old:
+            del self.items[k]
+
+
 # --------------------------------------------------------------------------- per-phone speech
 class WebTTS(TextToSpeech):
     """Sends each sentence as text right away and its mp3 as soon as it is synthesized.
@@ -561,7 +610,7 @@ class Connection:
 
 # --------------------------------------------------------------------------- app
 def create_app(
-    family: Family,
+    family: Family | Families,
     cfg: WebConfig,
     voice=None,
     agent_factory: Callable[[Any, str], Any] | None = None,
@@ -591,17 +640,23 @@ def create_app(
 
     app = FastAPI(title=f"{BRAND} 음성 비서")
 
+    registry = family
+
+    def family_for(demo_id: str | None) -> Family:
+        """The shared family, or with ``Families`` this visitor's own demo family."""
+        return registry.get(demo_id) if isinstance(registry, Families) else registry
+
     def code_ok(code: str | None) -> bool:
         return cfg.access_code is None or secrets.compare_digest(code or "", cfg.access_code)
 
     @app.get("/api/memory")
-    def get_memory(code: str = ""):
+    def get_memory(code: str = "", demo: str = ""):
         if not code_ok(code):
             return JSONResponse({"ok": False}, status_code=403)
-        return JSONResponse({"ok": True, "memory": family.memory.get()})
+        return JSONResponse({"ok": True, "memory": family_for(demo).memory.get()})
 
     @app.put("/api/memory")
-    async def put_memory(request: Request, code: str = ""):
+    async def put_memory(request: Request, code: str = "", demo: str = ""):
         """The guardian edited the memory on /voice/memory.html."""
         if not code_ok(code):
             return JSONResponse({"ok": False}, status_code=403)
@@ -612,7 +667,7 @@ def create_app(
         memory = body.get("memory") if isinstance(body, dict) else None
         if not isinstance(memory, dict):
             return JSONResponse({"ok": False, "error": "no memory"}, status_code=400)
-        return JSONResponse({"ok": True, "memory": family.memory.replace(normalize(memory))})
+        return JSONResponse({"ok": True, "memory": family_for(demo).memory.replace(normalize(memory))})
 
     @app.get("/api/check")
     def check(code: str = ""):
@@ -626,6 +681,7 @@ def create_app(
             await ws.close(code=4401)
             return
         await ws.accept()
+        family = family_for(ws.query_params.get("demo"))
         conn = Connection(ws, role, family, cfg, voice, agent_factory)
         family.connections.add(conn)
         conn.send(family.snapshot())
@@ -667,6 +723,8 @@ def create_app(
         finally:
             family.connections.discard(conn)
             conn.close()
+            if isinstance(registry, Families):
+                registry.touch(family)
             logger.info(f"[web] {role} disconnected")
 
     app.mount("/voice", StaticFiles(directory=STATIC_DIR, html=True), name="voice")

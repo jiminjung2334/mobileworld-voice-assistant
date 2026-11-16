@@ -104,9 +104,18 @@ $("btn-home").addEventListener("click", () => {
 });
 
 /* ---------------- connection ---------------- */
+function demoId() {  // one demo per browser (server --per-visitor)
+  let id = "";
+  try { id = localStorage.getItem("nb_demo") || ""; } catch (e) { /* storage blocked */ }
+  if (!/^[A-Za-z0-9_-]{8,40}$/.test(id)) {
+    id = "d" + Math.random().toString(36).slice(2, 12) + Date.now().toString(36);
+    try { localStorage.setItem("nb_demo", id); } catch (e) { /* storage blocked */ }
+  }
+  return id;
+}
 function connect() {
   const url = (location.protocol === "https:" ? "wss://" : "ws://") + location.host +
-    "/ws?role=" + role + "&code=" + encodeURIComponent(code);
+    "/ws?role=" + role + "&code=" + encodeURIComponent(code) + "&demo=" + encodeURIComponent(demoId());
   ws = new WebSocket(url);
   playQueue.clear();
   nextPlay = 1;
