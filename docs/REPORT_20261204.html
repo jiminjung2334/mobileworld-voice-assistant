@@ -1,0 +1,244 @@
+<title>밥마중 v6 진행 보고서</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@700&family=Noto+Sans+KR:wght@400;500;700&display=swap">
+<style>
+/* 레이아웃: 한 줄 문서(본문 폭 약 70자), 상단에 상태 요약 표, 이어서 절 단위 */
+:root{
+  --bg:#FBF7F2; --fg:#2A1E17; --sub:#6F5F55; --line:#E8DBCF; --card:#FFFFFF;
+  --accent:#B23E0B; --done:#2E7D4F; --part:#A36500; --todo:#8A8A8A; --ext:#5B4AA8;
+  --display:"Gowun Batang","Noto Serif KR",serif; --body:"Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic",sans-serif;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#1B1512;--fg:#F1E7DF;--sub:#BCA99B;--line:#3A2E27;--card:#241C18;--accent:#F08A55;--done:#6FC594;--part:#E2A94A;--todo:#A3A3A3;--ext:#A99AF0;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#1B1512;--fg:#F1E7DF;--sub:#BCA99B;--line:#3A2E27;--card:#241C18;--accent:#F08A55;--done:#6FC594;--part:#E2A94A;--todo:#A3A3A3;--ext:#A99AF0;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font:16px/1.75 var(--body)}
+.wrap{max-width:880px;margin:0 auto;padding-block:36px 72px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+h1{font:700 clamp(28px,4.4vw,40px)/1.25 var(--display);margin:0 0 8px;text-wrap:balance}
+h2{font:700 24px/1.35 var(--display);margin:56px 0 12px;padding-top:12px;border-top:1px solid var(--line);text-wrap:balance}
+h3{font-size:18px;margin:28px 0 8px}
+p,li{max-width:70ch}
+.lead{color:var(--sub);margin:0}
+a{color:var(--accent)}
+.demo{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:24px 0 0;padding:18px 20px;border:2px solid var(--accent);border-radius:12px;background:var(--card)}
+.demo a.btn{background:var(--accent);color:var(--bg);text-decoration:none;font-weight:700;padding:10px 18px;border-radius:8px}
+.demo span{color:var(--sub);font-size:14px;min-width:0;flex:1 1 260px}
+.tbl{overflow-x:auto;margin:12px 0}
+table{border-collapse:collapse;width:100%;font-size:14.5px;font-variant-numeric:tabular-nums}
+th,td{text-align:left;vertical-align:top;padding:8px 10px;border-bottom:1px solid var(--line)}
+th{font-weight:700;color:var(--sub);font-size:13px;letter-spacing:.02em;white-space:nowrap}
+.st{display:inline-block;white-space:nowrap;font-size:12.5px;font-weight:700;padding:2px 8px;border-radius:999px;border:1.5px solid currentColor}
+.done{color:var(--done)}.part{color:var(--part)}.todo{color:var(--todo)}.ext{color:var(--ext)}
+.note{font-size:14px;color:var(--sub)}
+code{font-size:.9em;background:var(--card);border:1px solid var(--line);padding:1px 5px;border-radius:4px;word-break:break-all}
+ul{padding-left:1.2em}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:20px 0 0}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.kpi b{display:block;font:700 26px/1.2 var(--display);color:var(--accent)}
+.kpi small{color:var(--sub);font-size:13px}
+pre.mermaid{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;overflow-x:auto}
+</style>
+<div class="wrap">
+<header>
+  <p class="note">2026-12-04 · 서버13 <code>coursework/bapmajung-platform</code> · 브랜치 <code>v6-platform</code> · 마지막 커밋 a2f7ff8</p>
+  <h1>밥마중 v6 진행 보고서</h1>
+  <p class="lead">밥마중을 고령자·아동·보호자를 위한 안암 지역 독립 배달 플랫폼으로 키우는 프로젝트를, AI 에이전트 조직이 하루 동안 진행한 기록입니다. CEO 지시로 백엔드 기반 작업 중간에 멈췄습니다. 이 문서 하나로 무엇을 했고, 무엇이 남았고, 어떻게 이어 가면 되는지 알 수 있게 썼습니다.</p>
+  <div class="demo">
+    <a class="btn" href="gallery.html">데모 보기: v6 디자인 견본</a>
+    <span>지금 눌러 볼 수 있는 v6 결과물은 디자인 시스템 견본입니다. 일반·고령자·아동 세 모드의 화면 부품이 실제 크기로 들어 있습니다. 주문이 되는 v6 화면은 아직 없습니다(8절).</span>
+  </div>
+  <div class="kpis">
+    <div class="kpi"><b>23회</b><small>에이전트 작업 실행 (재시도 3회 포함)</small></div>
+    <div class="kpi"><b>17종</b><small>실제로 일한 에이전트 역할 (정의 35종 중)</small></div>
+    <div class="kpi"><b>29곳 · 429개</b><small>검증한 안암 실제 음식점 · 메뉴</small></div>
+    <div class="kpi"><b>165개</b><small>요구사항(FR), 수용 기준 포함</small></div>
+    <div class="kpi"><b>127 통과</b><small>v6 백엔드 테스트 (1개 건너뜀)</small></div>
+  </div>
+</header>
+
+<h2>1. 한눈에 보는 결론</h2>
+<ul>
+  <li><b>조사·설계 단계는 끝났습니다.</b> 경쟁 3사 분석과 검증, 안암 음식점 데이터, 요구사항 165개, 결제·개인정보·배포 설계, 디자인 시스템까지 나왔습니다.</li>
+  <li><b>개발은 시작 단계에서 멈췄습니다.</b> 백엔드는 인증·가족·초대 번호·이벤트·사용자 설정과 DB 스키마(테이블 56개), API 계약 초안까지 있고 테스트 127개가 통과합니다. 주문·결제·음식점 관리자·운영자·화면은 아직 코드가 없습니다.</li>
+  <li><b>협업 기록이 실제로 남아 있습니다.</b> 작업 지시서 원문 24개, 작업 기록 22건, 결정 28건, 전달 기록, CEO 확인 9건이 파일로 있습니다(9절). 교수님이 요청한 "MAS가 실제로 어떻게 만들었는지"의 근거입니다.</li>
+  <li><b>급한 일이 하나 있습니다.</b> 기존 음성 비서가 쓰는 OpenAI <code>gpt-5</code>가 <b>2026-12-11에 종료</b>됩니다(공식 대체 <code>gpt-6.2-sol</code>). 지금 돌고 있는 음성 시연도 그날부터 대화가 안 됩니다(7절 C01).</li>
+</ul>
+
+<h2>2. 무엇을 하려는 프로젝트인가</h2>
+<p>CEO 지시서(원문 <code>docs/00_project_brief.md</code>, 19절)의 요지는 이렇습니다.</p>
+<ul>
+  <li>기존 밥마중(고령자 간편 주문, 보호자 연동, 건강 맞춤 추천, 음성 비서, 모의 주문)을 배달의민족·요기요·땡겨요 수준의 <b>독립 지역 배달 플랫폼</b>으로 키운다. 첫 지역은 고려대 안암캠퍼스·안암동.</li>
+  <li>사용자 6종(일반, 고령자, 아동, 보호자, 음식점, 운영자), 음식점 관리자·운영자 화면, 보호자 결제 한도와 승인, 아동 모드, 개인화 메모리, 개인정보 보호, 실제 웹 배포.</li>
+  <li>Manager 에이전트가 전문 에이전트 조직을 운영하고, 모든 협업을 실제 기록으로 남긴다. 확인 못 한 것은 지어내지 않는다.</li>
+</ul>
+
+<h2>3. 어떻게 일했나 (에이전트 운영 방식)</h2>
+<ul>
+  <li><b>Manager</b>는 Claude Code 메인 세션입니다. 일을 쪼개 지시서를 쓰고, 서브에이전트를 띄우고, 결과를 검토해 다음 일을 정하고, 결정·기록·커밋을 맡았습니다.</li>
+  <li><b>전문 에이전트</b>는 Agent 도구로 띄운 서브에이전트입니다. 각자 역할 정의(<code>.claude/agents/&lt;이름&gt;.md</code>, 35개)와 작업 지시서(<code>docs/agents/briefs/T###_*.md</code>)를 읽고 일한 뒤, 작업 기록 1건과 전달 요약을 남겼습니다. Agent Teams 기능은 쓰지 않았습니다.</li>
+  <li><b>병렬 작업</b>은 파일 소유 범위를 나눠서 했습니다(같은 파일을 두 에이전트가 고치지 않게). 커밋은 Manager만 했습니다.</li>
+  <li><b>검증 분리</b>: 조사한 에이전트와 검증한 에이전트를 나눴습니다. 경쟁 조사는 fact-checker가, 음식점 데이터도 fact-checker가 출처를 다시 열어 대조했습니다.</li>
+  <li><b>회사 규칙</b>(<code>CLAUDE.md</code>): 지어내지 않기, 출처와 확인 날짜 필수, 제휴 전 음식점은 주문 불가, 결제는 테스트만, 외부 연락·계정·비용은 CEO 승인, 차단된 사이트 우회 금지.</li>
+</ul>
+<pre class="mermaid">
+flowchart LR
+  CEO[CEO 지시서] --> M[Manager]
+  M -->|지시서 T001~T013 병렬| R1[조사·분석 13명]
+  R1 -->|결과 부족| RT[재시도 3건]
+  R1 --> FC1[fact-checker 경쟁 조사 검증]
+  RT --> FC2[fact-checker 음식점 검증]
+  FC1 --> PP[product-planner PRD]
+  FC2 --> MS[merchant-system 후보 데이터]
+  PP --> BE[backend-engineer 기반 · 중단]
+  M --> DS[designer 디자인 시스템]
+</pre>
+
+<h2>4. 작업 기록 (실제로 한 일)</h2>
+<p class="note">모든 작업의 지시서 원문은 <code>docs/agents/briefs/</code>, 실행 기록은 <code>docs/agents/agent_work_log.jsonl</code>, 전달 내용은 <code>docs/agents/handoff_log.md</code>에 있습니다.</p>
+<div class="tbl"><table>
+<thead><tr><th>작업</th><th>담당</th><th>결과</th><th>상태</th></tr></thead>
+<tbody>
+<tr><td>T001 조직 구성</td><td>documentation-agent</td><td>에이전트 정의 35개(기존 17 + 음성팀 4 + 신규 14), 조직 문서·역할표</td><td><span class="st done">완료</span></td></tr>
+<tr><td>T002 기존 앱·백엔드 분석</td><td>developer</td><td>기준선 직접 실행: run_tests 160/0, 백엔드 20/0, 통합 13/0, e2e A·B 각 9/9. 업무 규칙이 3곳에 따로 있음, 결제는 글자뿐, 상태는 시간 계산, 가족 번호 시도 제한 없음을 발견</td><td><span class="st done">완료</span></td></tr>
+<tr><td>T003 음성 비서 분석</td><td>voice-lead</td><td>기존 테스트 147 통과. 모델 종료 일정 발견. 음성 서버가 브라우저가 올린 주문을 그대로 믿는 문제, 메모리에 출처·확인 상태 없음</td><td><span class="st done">완료</span></td></tr>
+<tr><td>T004·T005·T006 경쟁 3사 조사</td><td>competitor-analyst ×3</td><td>26개 기능씩. 땡겨요는 1차 미확인 17개 → 공식 웹을 헤드리스 브라우저로 읽은 2차에서 10개로</td><td><span class="st done">완료</span></td></tr>
+<tr><td>T014 앱 전용 화면 보강</td><td>researcher</td><td>배민 공식 「쉬운 배달앱 사용법」으로 미확인 8개 중 7개 보강</td><td><span class="st done">완료</span></td></tr>
+<tr><td>T015 경쟁 조사 검증</td><td>fact-checker</td><td>64행 대조: 일치 56·부분 일치 7·근거 없음 0·접근 불가 1. 본문 수치 1건 근거 없음 → 삭제</td><td><span class="st done">완료</span></td></tr>
+<tr><td>T017 경쟁 분석 종합·PRD</td><td>product-planner</td><td>비교표 26행, 이용 흐름 분석, 요구사항 FR 165개(베타 필수 130·목표 33·이후 2), 정정 20건 반영</td><td><span class="st done">완료</span></td></tr>
+<tr><td>T007·T008 안암 음식점 조사</td><td>local-market-researcher ×2</td><td>A 묶음은 1차 2곳 → 방법을 바꾼 2차에서 20곳. B 묶음 9곳</td><td><span class="st done">완료</span></td></tr>
+<tr><td>T019 음식점 데이터 검증</td><td>fact-checker</td><td>29곳 이름·주소 전부 일치, 가격 416행 전수 대조 불일치 0</td><td><span class="st done">완료</span></td></tr>
+<tr><td>T020 후보 데이터·입점 계획</td><td>merchant-system-engineer</td><td>최종 CSV 2종, 입점 단계별 절차, 연락 문안 초안(발송 안 함)</td><td><span class="st done">완료</span></td></tr>
+<tr><td>T009 결제 조사·설계</td><td>payment-engineer</td><td>토스페이먼츠 문서 약 45쪽, 결제 설계안. 승인 성공·취소·웹훅은 계정 없이 확인 불가</td><td><span class="st done">완료</span></td></tr>
+<tr><td>T010 법적 요건</td><td>privacy-security-engineer</td><td>현행 법령 8개 원문 대조(2차), 요구사항 PR-01~37</td><td><span class="st done">완료</span></td></tr>
+<tr><td>T011 배포 환경</td><td>devops-engineer</td><td>임시 터널은 SSE 미지원 → 폴링 방식. 1순위 서버13 + 이름 있는 터널</td><td><span class="st done">완료</span></td></tr>
+<tr><td>T012 고령자 접근성</td><td>accessibility-specialist</td><td>기준 A01~A20, 자동 점검 C1~C20(설계)</td><td><span class="st done">완료</span></td></tr>
+<tr><td>T013 아동 모드</td><td>child-ux-specialist</td><td>"먹고 싶어요" 요청 → 보호자 승인 흐름, 테스트 조건 T-1~T-17</td><td><span class="st done">완료</span></td></tr>
+<tr><td>T018 디자인 시스템</td><td>designer</td><td>토큰 3모드, 컴포넌트 20묶음, 아이콘 79개, 화면 명세 60개. 견본 점검: 가로 스크롤 0·겹침 0·대비 최저 5.18</td><td><span class="st done">완료</span></td></tr>
+<tr><td>T016 아키텍처·백엔드 기반</td><td>backend-engineer</td><td>API 계약 초안(엔드포인트 약 190개), 스키마 56개 테이블, 인증·가족·초대·이벤트·UI 설정 구현, 테스트 127 통과</td><td><span class="st part">중단</span></td></tr>
+</tbody></table></div>
+
+<h3>실패하고 다시 한 것 (숨기지 않은 기록)</h3>
+<ul>
+  <li><b>안암 음식점 A</b>: 1차는 2곳뿐(맛집 사이트 403, 지도 못 엶). Manager가 네이버 지도·카카오맵·다이닝코드의 robots.txt가 AI 봇을 금지하는 것을 직접 확인하고, 방법을 프랜차이즈 공식 매장찾기·착한가격업소·폴레로 바꿔 다시 시킴 → 20곳.</li>
+  <li><b>땡겨요</b>: 공식 웹이 스크립트로 그려져 1차에서 17개 미확인 → 로그인 없이 보이는 화면만 헤드리스 브라우저로 읽게 함 → 10개.</li>
+  <li><b>법령</b>: 1차는 2차 해설로만 확인 → 국가법령정보센터 원문 대조. "50회 미만 신고 면제"처럼 근거 없던 내용 삭제, 통신판매중개자 고지 의무(전자상거래법 제20조) 추가.</li>
+  <li><b>결제 담당의 부적절한 행동</b>: 문서에서 내려간 토스 테스트 키를 공식 샘플 저장소의 옛 커밋에서 찾아 호출에 씀(돈은 움직이지 않음). 에이전트가 스스로 보고했고, Manager가 더 쓰지 않기로 결정(D12).</li>
+</ul>
+
+<h2>5. 주요 결과물</h2>
+<h3>경쟁 3사 비교 (기능 26개)</h3>
+<div class="tbl"><table>
+<thead><tr><th>서비스</th><th>확인</th><th>부분 확인</th><th>미확인</th><th>공식 확인된 주요 사실</th></tr></thead>
+<tbody>
+<tr><td>배달의민족</td><td>22</td><td>3</td><td>1</td><td>입점 4단계, 중개이용료 배달 2.0~7.8%·직접배달·픽업 6.8%, 만 14세 미만은 가족계정 필요</td></tr>
+<tr><td>요기요</td><td>18</td><td>3</td><td>5</td><td>배달방식 3가지, 조리 시작 후 취소는 전화로만, 주문금액 구간별 배달요금</td></tr>
+<tr><td>땡겨요</td><td>16</td><td>0</td><td>10</td><td>만 14세 미만 가입 불가, 배달방식 4가지, 조리 시작 후 단순변심 취소 불가, 고객센터 09~24시</td></tr>
+</tbody></table></div>
+<p class="note">미확인은 앱 안에서만 보이는 화면입니다. 앱 설치·계정 생성은 CEO 승인 사항이라 하지 않았습니다. 미확인을 "없음"으로 바꾸지 않았습니다.</p>
+
+<h3>안암 실제 음식점 데이터</h3>
+<ul>
+  <li><b>29곳</b>(확인됨 19·부분확인 10), <b>메뉴 429개</b>(확인됨 271·부분확인 158). 업종: 한식·백반 10, 도시락 4, 국수·면 4, 죽 3, 국밥·탕 2, 분식 2, 생선구이 1, 기타 3. 건강식은 못 찾음.</li>
+  <li>출처: 프랜차이즈 공식 사이트(본죽·본도시락·한솥·이화수), 행정안전부 착한가격업소, 맛집 서비스 폴레. 모든 행에 출처 URL과 확인 날짜.</li>
+  <li>최소 주문 금액·배달비는 29곳 전부, 영업시간은 26곳이 공개 자료에 없어 <b>빈칸</b>입니다. 메뉴 설명·알레르기 정보도 비어 있습니다. 지어내지 않았습니다.</li>
+  <li>전부 <code>candidate</code>(입점 협의 전). CEO 결정으로 공개 화면에 "입점 준비 중"으로 보이되 주문은 안 됩니다(D26).</li>
+</ul>
+
+<h3>설계 문서</h3>
+<ul>
+  <li><b>요구사항(PRD)</b>: FR-001~165, 영역 16개, 항목마다 우선순위·근거·수용 기준. 구현 순서 제안(1차 60·2차 36·3차 34).</li>
+  <li><b>결제 설계</b>: 내부 테스트 PG(기본) / 토스 테스트(키가 있을 때만, 실결제 키면 서버 시작 거부). 순서: 한도 예약 → 필요하면 보호자 승인 → 결제 → 확정 또는 해제. 카드번호 저장 안 함. 보호자 카드 자동 결제는 공식 문서상 추가 계약이 필요해 일반 연동으로는 불가.</li>
+  <li><b>개인정보</b>: 요구사항 PR-01~37. 열람·정정·삭제·처리정지 통지 기한 10일(시행령), 아동 법정대리인 동의 방법 7가지(시행령 제17조의2) 원문 확인.</li>
+  <li><b>접근성</b>: 고령자 기준 20개(WCAG 2.2 등 출처), 글자·버튼 크기·음성 속도 설정. <b>아동</b>: 요청과 결제 분리, 미취학은 항상 보호자 승인.</li>
+  <li><b>배포</b>: 실시간 알림은 3~5초 폴링(임시 터널이 SSE 미지원). SQLite 유지, 워커 1개.</li>
+</ul>
+
+<h2>6. 정한 것들 (결정 28건 중 핵심)</h2>
+<p class="note">전체 목록과 이유는 <code>docs/agents/decision_log.md</code>.</p>
+<div class="tbl"><table>
+<thead><tr><th>번호</th><th>결정</th><th>누가</th></tr></thead>
+<tbody>
+<tr><td>D01</td><td>새 폴더에서 진행, 기존 코드는 <code>legacy/</code>에 사본. 원본·실행 중 시연 서버는 손대지 않음</td><td>Manager</td></tr>
+<tr><td>D02·D11</td><td>FastAPI + SQLite(WAL) + 빌드 없는 HTML/JS + PWA. 업무 규칙은 백엔드 한 곳에만</td><td>Manager</td></tr>
+<tr><td>D07</td><td>네이버 지도·카카오맵은 자동으로 열지 않음(robots.txt가 AI 봇 금지)</td><td>Manager</td></tr>
+<tr><td>D10</td><td>음성 모델 이름은 설정값으로. 교체는 CEO 결정 뒤에</td><td>Manager</td></tr>
+<tr><td>D12</td><td>옛 토스 테스트 키 사용 중단, 결제는 내부 테스트 PG로 먼저 구현</td><td>Manager</td></tr>
+<tr><td>D16~D24</td><td>취소 규칙, 한도 초과 시 보호자 승인 요청, 유효시간 15분, 세션 기간, 미접수 5분 자동 취소, 고령자·아동 화면에 장바구니 없음, 서비스 지역은 허용 동 목록(안암·종암·제기)</td><td>Manager</td></tr>
+<tr><td>D25</td><td>주 버튼 색: 일반 모드는 브랜드 홍시색, 고령자·아동은 대비 7:1 짙은 색</td><td>Manager</td></tr>
+<tr><td>D26</td><td>제휴 전 음식점도 공개 화면에 "입점 준비 중"으로 노출(주문 불가)</td><td><b>CEO</b></td></tr>
+<tr><td>D27</td><td>주문 내역 공유 끄기 기능은 만들지 않음 (원문 11절과 다름 → 완료 보고에서 "CEO 결정으로 제외")</td><td><b>CEO</b></td></tr>
+<tr><td>D28</td><td>음식점 탐색·메뉴 선택은 보호자(와 일반 사용자) 화면에서만. 어르신은 메인 추천 메뉴를 누르기만, 메뉴에 음식점 이름만 표기</td><td><b>CEO</b></td></tr>
+</tbody></table></div>
+<p class="note">D26~D28은 중단 직전에 백엔드 담당에게 보냈지만, 반영 전에 멈췄을 수 있습니다. 이어 갈 때 계약 문서에 반영됐는지 먼저 확인해야 합니다.</p>
+
+<h2>7. CEO가 정하거나 해 줘야 할 것</h2>
+<div class="tbl"><table>
+<thead><tr><th>번호</th><th>내용</th><th>없으면</th></tr></thead>
+<tbody>
+<tr><td><b>C01 급함</b></td><td>음성 비서 모델 교체. <code>gpt-5</code> 2026-12-11 종료(대체 <code>gpt-6.2-sol</code>), TTS 2027-01-06, STT 2027-02-26 종료. 교체 모델과 확인용 소액 유료 호출 허용</td><td>12/11부터 음성 대화 불가(지금 시연 서버 포함)</td></tr>
+<tr><td>C02</td><td>토스페이먼츠 개발자센터 가입, 테스트 키 발급, 카드 인증 1회</td><td>내부 테스트 PG로만 검증</td></tr>
+<tr><td>C03</td><td>실결제: 사업자등록 → 전자결제 신청 → 카드사 심사</td><td>베타는 테스트 결제만</td></tr>
+<tr><td>C04</td><td>고정 공개 주소: Cloudflare 계정과 도메인</td><td>재시작마다 바뀌는 임시 주소</td></tr>
+<tr><td>C05</td><td>법률 검토: 아동·건강정보, 통신판매중개자 지위, 환불 정책</td><td>초안에 "전문가 검토 필요" 표시</td></tr>
+<tr><td>C06</td><td>(선택) 경쟁 앱 화면 직접 확인</td><td>비교표에 미확인으로 남김</td></tr>
+<tr><td>C07</td><td>음식점 입점 연락, 수수료·정산 정책, 후보 영업시간 확인</td><td>전부 주문 불가 후보</td></tr>
+</tbody></table></div>
+
+<h2>8. 완료 기준 16개 대비 현재 상태</h2>
+<p class="note">원문 18절의 항목을 원문이 정한 다섯 가지 표시로 적었습니다. 완료하지 않은 것을 완료로 적지 않았습니다.</p>
+<div class="tbl"><table>
+<thead><tr><th>항목</th><th>상태</th><th>근거</th></tr></thead>
+<tbody>
+<tr><td>경쟁 서비스 3종 분석</td><td><span class="st done">구현 및 검증 완료</span></td><td>조사 + 독립 검증. 앱 전용 16칸은 미확인</td></tr>
+<tr><td>안암 실제 음식점 조사·검증</td><td><span class="st done">구현 및 검증 완료</span></td><td>29곳·429개, 출처 전수 대조</td></tr>
+<tr><td>기존 기능 정상 유지</td><td><span class="st part">부분 구현</span></td><td>기준선 확보(v5 테스트 전부 통과). v6로 옮기는 작업은 아직</td></tr>
+<tr><td>독립 배달 플랫폼 핵심 기능</td><td><span class="st part">부분 구현</span></td><td>계약·스키마·인증·가족만. 검색·장바구니·주문 코드 없음</td></tr>
+<tr><td>음식점 관리자 시스템</td><td><span class="st todo">미구현</span></td><td>계약 초안만</td></tr>
+<tr><td>서비스 관리자 시스템</td><td><span class="st todo">미구현</span></td><td>계약 초안만</td></tr>
+<tr><td>보호자 결제 한도·승인</td><td><span class="st todo">미구현</span></td><td>설계 완료</td></tr>
+<tr><td>고령자·아동 모드</td><td><span class="st part">부분 구현</span></td><td>요구사항·디자인 시스템 완료, 화면 없음</td></tr>
+<tr><td>개인화 고도화</td><td><span class="st todo">미구현</span></td><td>기존 분석·통합 계획만</td></tr>
+<tr><td>개인정보·접근 권한 검증</td><td><span class="st part">부분 구현</span></td><td>세션·비밀번호 해시·초대 번호 시도 제한 구현과 테스트. 나머지 PR 항목은 아직</td></tr>
+<tr><td>주문·결제·취소 통합 검증</td><td><span class="st todo">미구현</span></td><td>주문 상태 기계만 코드로 있음</td></tr>
+<tr><td>실제 브라우저 테스트</td><td><span class="st part">부분 구현</span></td><td>v5 기준선 e2e, 디자인 견본 자동 점검만</td></tr>
+<tr><td>오류 분석·재테스트</td><td><span class="st part">부분 구현</span></td><td>조사 단계 재시도 3건, 검증 정정 20건</td></tr>
+<tr><td>MAS 협업 기록</td><td><span class="st done">구현 및 검증 완료</span></td><td>9절 파일들</td></tr>
+<tr><td>배포 설정·배포 환경 테스트</td><td><span class="st ext">외부 권한 및 계약 필요</span></td><td>조사만. 고정 주소는 C04</td></tr>
+<tr><td>발표 자료용 증거</td><td><span class="st part">부분 구현</span></td><td>조사·설계·협업 기록은 있음, 동작 화면 없음</td></tr>
+</tbody></table></div>
+
+<h3>v6 백엔드에 실제로 있는 것 (테스트 127 통과, 1 건너뜀)</h3>
+<ul>
+  <li>가입·로그인·로그아웃·내 정보, 비밀번호 scrypt 해시, 서버 세션(만료·로그아웃), 로그인 시도 제한</li>
+  <li>가족·구성원 관리, 어르신·아동 기기 연결용 초대 번호(만료·시도 제한)</li>
+  <li>이벤트 폴링(<code>GET /api/events</code>), 사용자별 UI 설정(글자·버튼 크기, 음성 속도), <code>/healthz</code></li>
+  <li>마이그레이션 실행기, 데모 시드·후보 음식점 적재, 기존 데이터 가져오기 스크립트, 기존 규칙(rules.py) 이식과 기존 테스트 20개</li>
+  <li>DB 스키마 56개 테이블(사용자·가족·음식점·메뉴·장바구니·주문·결제·한도·승인·리뷰·문의·개인화·동의·접근 기록 등), 주문 상태 기계</li>
+</ul>
+
+<h2>9. 파일 위치 (서버13 <code>/mnt/raid6/jiminj0420/coursework/bapmajung-platform</code>)</h2>
+<div class="tbl"><table>
+<thead><tr><th>무엇</th><th>어디</th></tr></thead>
+<tbody>
+<tr><td>CEO 지시 원문 · 회사 규칙</td><td><code>docs/00_project_brief.md</code> · <code>CLAUDE.md</code></td></tr>
+<tr><td>기존 서비스 분석·기준선</td><td><code>docs/00_existing_system_analysis.md</code>, <code>00_baseline_test_results.md</code>, <code>00_feature_inventory.md</code>, <code>00_voice_*.md</code></td></tr>
+<tr><td>경쟁 분석 · 비교표 · PRD</td><td><code>docs/01_competitor_analysis.md</code>, <code>01_feature_comparison.csv</code>, <code>01_user_journey_analysis.md</code>, <code>01_product_requirements.md</code> (조사 원본·검증 <code>docs/01_parts/</code>)</td></tr>
+<tr><td>안암 음식점</td><td><code>data/anam_restaurant_candidates.csv</code>, <code>data/anam_menu_candidates.csv</code>, <code>data/README.md</code>, <code>docs/02_*.md</code></td></tr>
+<tr><td>아키텍처 · API 계약 (중단 시점 초안)</td><td><code>docs/03_architecture.md</code>, <code>docs/03_api_contract.md</code></td></tr>
+<tr><td>결제 · 접근성 · 아동 · 디자인 · 개인정보</td><td><code>docs/04_payment_design.md</code>, <code>05_*.md</code>, <code>06_*.md</code>, <code>07_privacy_requirements.md</code>, 조사 <code>docs/research/</code></td></tr>
+<tr><td>코드 · 테스트 · 화면 부품</td><td><code>backend/</code>, <code>tests/api/</code>, <code>web/shared/</code> (실행: <code>scripts/run_dev.sh &lt;포트&gt;</code>, 테스트: <code>.venv/bin/python -m pytest tests/api -q</code>)</td></tr>
+<tr><td>MAS 협업 기록</td><td><code>docs/agents/</code>: <code>task_board.md</code>, <code>briefs/</code>(지시서 24개), <code>agent_work_log.jsonl</code>(22건), <code>handoff_log.md</code>, <code>decision_log.md</code>(28건), <code>ceo_approval_log.md</code>(9건), <code>organization.md</code>, <code>agent_roles.md</code></td></tr>
+<tr><td>기존 코드 사본</td><td><code>legacy/</code> (출처 <code>legacy/PROVENANCE.txt</code>)</td></tr>
+</tbody></table></div>
+
+<h2>10. 이어서 할 일 (순서대로)</h2>
+<ol>
+  <li>C01(음성 모델) 결정. 12/11 전에 정해야 시연이 끊기지 않습니다.</li>
+  <li>T016 마무리: 남은 파일 상태를 확인하고 D26~D28을 API 계약에 반영. 테스트 127개는 이미 통과.</li>
+  <li>병렬 개발 투입: 카탈로그·장바구니·주문(backend), 음식점 관리자(merchant), 한도·승인·결제(payment), 테스트 배달 어댑터(delivery), 개인화·메모리(personalization), 보안(privacy-security), 음성 연결(voice), 화면(frontend). 계약 문서와 <code>tests/api/conftest.py</code>를 공유 기준으로.</li>
+  <li>QA·보안 검증 → 고령자·아동 화면 접근성 점검(C1~C20, T-1~T-17) → 기존 대비 비교 평가 → 배포 → 발표 자료.</li>
+</ol>
+<p class="note">비용: 에이전트별 토큰 사용량은 실행마다 기록이 남지만 아직 합산하지 않았습니다(<code>agent_cost_report.md</code> 미작성).</p>
+
+<h2>11. 기존 시연(참고)</h2>
+<p>v6와 별개로, 지난번 만든 v5 앱 + 음성 비서 나란히 보기 시연이 서버13에서 아직 돌고 있습니다. 임시 주소라 재시작하면 바뀝니다. 접속 번호는 785239입니다.</p>
+<p><code>https://lenders-divisions-fluid-manor.trycloudflare.com/split.html?code=785239</code></p>
+</div>
