@@ -39,7 +39,7 @@ def test_who_may_change_what():
     # 시간이 지났다고 저절로 넘어가는 길은 demo_auto(데모 자동 진행)뿐이고, system 은 진행 단계를 올릴 수 없다
     assert not any(a == "system" for (f, to), actors in S.TRANSITIONS.items() for a in actors
                    if to in ("accepted", "cooking", "ready", "delivering", "delivered", "picked_up", "paid"))
-    assert S.needs_refund("paid", "canceled") and S.needs_refund("accepted", "store_rejected") is False or True
+    assert S.needs_refund("paid", "canceled") and S.needs_refund("accepted", "canceled")
     assert S.needs_refund("paid", "store_rejected") and not S.needs_refund("awaiting_payment", "canceled")
     assert [S.child_request_status(s) for s in ("awaiting_approval", "awaiting_payment", "approval_rejected", "approval_expired", "cooking")] == \
         ["requested", "approved", "rejected", "expired", "ordered"]

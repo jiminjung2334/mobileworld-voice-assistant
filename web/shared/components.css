@@ -112,6 +112,9 @@ button { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
 .bm-btn--danger:hover { background: var(--bm-c-danger-tint); }
 .bm-btn--danger-fill { color: var(--bm-c-on-dark); background: var(--bm-c-danger); border-color: var(--bm-c-danger); }
 .bm-btn--danger-fill:hover { background: var(--bm-c-danger-strong); border-color: var(--bm-c-danger-strong); }
+/* 먹색 버튼: 주문과 상관없는 눈에 띄는 동작(말하기). 흰 글자 17.08 */
+.bm-btn--ink { color: var(--bm-c-on-dark); background: var(--bm-c-text); border-color: var(--bm-c-text); }
+.bm-btn--ink:hover { background: var(--bm-c-text-sub); border-color: var(--bm-c-text-sub); }
 .bm-btn--ghost { color: var(--bm-c-brand-text); background: transparent; border-color: transparent; box-shadow: none; }
 .bm-btn--ghost:hover { background: var(--bm-c-brand-tint); }
 .bm-btn--lg { min-height: var(--bm-btn-lg-h); font-size: calc(var(--bm-fs-key) * 1.0625); }
@@ -278,9 +281,13 @@ a.bm-list-row:hover, button.bm-list-row:hover { background: var(--bm-c-surface-2
 [data-mode="senior"] .bm-list > li, [data-mode="child"] .bm-list > li {
   overflow: hidden; background: var(--bm-c-surface); border: var(--bm-border) solid var(--bm-c-card-line); border-radius: var(--bm-radius);
 }
-[data-mode="senior"] .bm-list-row, [data-mode="child"] .bm-list-row { flex-wrap: wrap; }
-[data-mode="senior"] .bm-list-row__main, [data-mode="child"] .bm-list-row__main { flex-basis: 6em; }
-[data-mode="senior"] .bm-list-row__trail, [data-mode="child"] .bm-list-row__trail { max-width: 100%; margin-left: auto; font-weight: 700; color: var(--bm-c-text); }
+/* 그림 | 제목·설명(아래에 값) | 화살표 — 글자가 커도 값이 제목과 겹치지 않게 아랫줄로 내린다 */
+[data-mode="senior"] .bm-list-row, [data-mode="child"] .bm-list-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 2px var(--bm-space-3); }
+[data-mode="senior"] .bm-list-row__lead, [data-mode="child"] .bm-list-row__lead,
+[data-mode="senior"] .bm-list-row__thumb, [data-mode="child"] .bm-list-row__thumb { grid-column: 1; grid-row: 1 / span 2; }
+[data-mode="senior"] .bm-list-row__main, [data-mode="child"] .bm-list-row__main { grid-column: 2; grid-row: 1; }
+[data-mode="senior"] .bm-list-row__trail, [data-mode="child"] .bm-list-row__trail { grid-column: 2; grid-row: 2; max-width: none; text-align: left; font-weight: 700; color: var(--bm-c-text); }
+[data-mode="senior"] .bm-list-row__chev, [data-mode="child"] .bm-list-row__chev { grid-column: 3; grid-row: 1 / span 2; }
 [data-mode="senior"] .bm-list-row__title, [data-mode="child"] .bm-list-row__title { font-weight: 700; }
 
 /* 값 줄: 주문 요약·영수증 */
@@ -668,6 +675,7 @@ a.bm-list-row:hover, button.bm-list-row:hover { background: var(--bm-c-surface-2
   background: var(--bm-c-surface); border: var(--bm-border) solid var(--bm-c-line-strong); border-radius: var(--bm-radius-lg); cursor: pointer;
   box-shadow: 0 5px 0 var(--bm-c-line-strong);
 }
+.bm-role-btn { margin-bottom: 5px; }  /* 아래 그림자 자리 */
 .bm-role-btn:active { transform: translateY(4px); box-shadow: 0 1px 0 var(--bm-c-line-strong); }
 .bm-role-btn__pic { flex: none; width: calc(var(--bm-icon) * 2.5); height: calc(var(--bm-icon) * 2.5); border-radius: 50%; box-shadow: 0 0 0 3px var(--bm-c-surface); }
 .bm-role-btn__text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
@@ -685,7 +693,8 @@ a.bm-list-row:hover, button.bm-list-row:hover { background: var(--bm-c-surface-2
   display: flex; gap: var(--bm-gap-touch); padding: var(--bm-space-3) var(--bm-page-pad) calc(var(--bm-space-3) + env(safe-area-inset-bottom));
   background: var(--bm-c-surface); border-top: 2px solid var(--bm-c-line);
 }
-.bm-assist > .bm-btn { flex: 1 1 0; min-width: 0; padding-inline: var(--bm-space-2); }
+.bm-assist > .bm-btn { flex: 1 1 0; min-width: 0; gap: 6px; padding-inline: var(--bm-space-2); font-size: var(--bm-fs-sub); }
+.bm-assist > .bm-btn > .bm-icon { width: calc(var(--bm-icon) * .8); height: calc(var(--bm-icon) * .8); }
 /* 음성 자막: 방금 들은 말·안내한 말을 큰 글씨로 그대로 보여 준다 */
 .bm-voice-caption {
   display: flex; align-items: flex-start; gap: var(--bm-space-3); padding: var(--bm-space-3) var(--bm-space-4);
