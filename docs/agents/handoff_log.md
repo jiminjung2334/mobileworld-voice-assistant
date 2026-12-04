@@ -18,3 +18,6 @@
   문제: ① 쓰는 OpenAI 모델이 모두 종료 예정(gpt-5 2026-12-11) ② 음성 서버가 브라우저가 올린 설정·주문을 그대로 믿고 역할도 접속자가 고름, cancel_order 확인 미강제 ③ 메모리에 출처·시각·확인 상태·개별 삭제 없음, 건강·알레르기 칸이 LLM 연산으로 바로 바뀜, /api/memory 권한 검사 없음.
   의존성 추가 요청: openai, loguru, numpy, pillow, jsonschema. MobileWorld 파일 6개(1,854줄)만 있으면 assistant 가 돈다(축소본으로 147 통과 확인).
   → Manager가 종료 일정을 별도로 다시 확인(web-fetch, 공식 페이지 표 원문): gpt-5 → 2026-12-11 종료(대체 gpt-6.2-sol), gpt-4o-mini-tts → 2027-01-06(대체 gpt-realtime-2.1-mini), gpt-4o-mini-transcribe → 2027-02-26(대체 gpt-transcribe 등). D10·C01로 기록.
+- **T002 developer → Manager·backend-engineer·frontend-engineer·designer·qa-tester**: 기준선(v5 사본) node 로직 54/0·UI 6/0·v4 34/0, run_tests.py 160/0, ui_lint 141항목 문제 0, 백엔드 20/0, 통합 13/0, e2e A·B 각 9/9. 11/16 실행본은 split.html 수정 때문에 run_tests 154/6.
+  핵심: 배포본(8443)은 v5 SQLite 백엔드를 쓰지 않음, 옮길 사용자 데이터 없음(시드만), 업무 규칙이 3벌(mock_api.js·rules.py·음성 logic.py), 최신 화면 모양은 서빙 때 문자열 치환으로 덧씌운 것, 결제는 글자뿐, 주문 상태는 시간 계산, 보호자 1:어르신 1, '저염' 태그와 나트륨 수치 불일치, 가족 번호 시도 제한 없음.
+  스택(FastAPI+SQLite) 찬성. 단 file:// 지원 포기, 워커 1개 + BEGIN IMMEDIATE + 동시 주문 테스트 필요. → T016 지시서에 반영. 기준선 도우미는 tests/legacy_baseline/ 에 보존.

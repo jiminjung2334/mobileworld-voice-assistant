@@ -4,7 +4,7 @@
 
 ## 1차 (2026-12-04 시작) — 조직 구성, 기존 분석, 조사 (병렬)
 - T001 | 조직 | documentation-agent | 에이전트 정의 35개·조직 문서 | DONE | 1 | .claude/agents/, docs/agents/organization.md
-- T002 | P0 | developer | 기존 앱·백엔드 분석, 기준선 테스트 | DOING | 1 | docs/00_*.md
+- T002 | P0 | developer | 기존 앱·백엔드 분석, 기준선 테스트 | DONE(기준선: run_tests 160/0, 백엔드 20/0, e2e A·B 9/9) | 1 | docs/00_*.md
 - T003 | P0 | voice-lead | 음성 비서·메모리 분석, 기준선 | DONE(기존 테스트 147 통과, 모델 종료 일정 발견 → CEO 확인 C01) | 1 | docs/00_voice_*.md
 - T004 | P1 | competitor-analyst | 배달의민족 기능 조사 | DONE(부분: Y 18·미확인 8 — 앱 전용 화면) | 1 | docs/01_parts/baemin.*
 - T005 | P1 | competitor-analyst | 요기요 기능 조사 | DONE(부분: Y 18·미확인 8 — 고객 앱 전용 화면은 로그인 필요·차단으로 못 봄) | 1 | docs/01_parts/yogiyo.*
@@ -20,3 +20,7 @@
 ## 2차 (2026-12-04) — 보강·종합
 - T014 | P1 | researcher | 배민·요기요 앱 전용 화면을 공식 설명 자료로 보강 | DONE(부분: 배민 8개 중 7개 보강, 요기요 3개 부분 보강·5개 미확인) | 1 | docs/01_parts/gapfill_*
 - T015 | P1 | fact-checker | 경쟁 서비스 조사 결과 출처 대조 | DOING | 1 | docs/01_parts/factcheck_competitors.*
+
+## 3차 (2026-12-04) — 설계·기반
+- T016 | P3 | backend-engineer | 아키텍처·DB·API 계약 + 백엔드 기반 구현 | DOING | 1 | docs/03_*.md, backend/, tests/api/
+- T018 | P3·P5 | designer | 디자인 시스템·화면 명세 | DOING | 1 | web/shared/, docs/06_*.md
