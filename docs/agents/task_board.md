@@ -6,13 +6,16 @@
 - T001 | 조직 | documentation-agent | 에이전트 정의 35개·조직 문서 | DONE | 1 | .claude/agents/, docs/agents/organization.md
 - T002 | P0 | developer | 기존 앱·백엔드 분석, 기준선 테스트 | DOING | 1 | docs/00_*.md
 - T003 | P0 | voice-lead | 음성 비서·메모리 분석, 기준선 | DOING | 1 | docs/00_voice_*.md
-- T004 | P1 | competitor-analyst | 배달의민족 기능 조사 | DOING | 1 | docs/01_parts/baemin.*
-- T005 | P1 | competitor-analyst | 요기요 기능 조사 | DOING | 1 | docs/01_parts/yogiyo.*
+- T004 | P1 | competitor-analyst | 배달의민족 기능 조사 | DONE(부분: Y 18·미확인 8 — 앱 전용 화면) | 1 | docs/01_parts/baemin.*
+- T005 | P1 | competitor-analyst | 요기요 기능 조사 | DONE(부분: Y 18·미확인 8 — 고객 앱 전용 화면은 로그인 필요·차단으로 못 봄) | 1 | docs/01_parts/yogiyo.*
 - T006 | P1 | competitor-analyst | 땡겨요 기능 조사 | DOING(재시도) | 2 | docs/01_parts/ddangyo.*
 - T007 | P2 | local-market-researcher | 안암 음식점 A(죽·한식·국밥·생선·건강식·도시락) | DOING(재시도: 1차 2곳·4메뉴) | 2 | data/raw/*_A.csv
 - T008 | P2 | local-market-researcher | 안암 음식점 B(면·분식·아동) | DONE(9곳·122메뉴, 전부 부분확인 — 검증은 fact-checker 예정) | 1 | data/raw/*_B.csv
 - T009 | P4 | payment-engineer | PG 테스트 환경 조사·결제 설계안 | DOING | 1 | docs/04_payment_design.md
-- T010 | P7 | privacy-security-engineer | 개인정보·아동·건강정보 요건 조사 | DOING(재시도: 조문 원문 대조) | 2 | docs/07_privacy_requirements.md
+- T010 | P7 | privacy-security-engineer | 개인정보·아동·건강정보 요건 조사 | DONE(2차: 법령 8개 원문 대조, PR-01~37. 일부 고시·해석은 '확인 필요'로 남김) | 2 | docs/07_privacy_requirements.md
 - T011 | P10 | devops-engineer | 배포 환경 조사 | DONE | 1 | docs/research/deployment_options.md
-- T012 | P5 | accessibility-specialist | 고령자 접근성 요구사항 | DOING | 1 | docs/05_accessibility_requirements.md
+- T012 | P5 | accessibility-specialist | 고령자 접근성 요구사항 | DONE(KWCAG 원문·정부 가이드는 미확인으로 표시) | 1 | docs/05_accessibility_requirements.md
 - T013 | P5 | child-ux-specialist | 아동 모드 요구사항 | DONE | 1 | docs/05_child_ux_requirements.md
+
+## 2차 (2026-12-04) — 보강·종합
+- T014 | P1 | researcher | 배민·요기요 앱 전용 화면을 공식 설명 자료로 보강 | DONE(부분: 배민 8개 중 7개 보강, 요기요 3개 부분 보강·5개 미확인) | 1 | docs/01_parts/gapfill_*
