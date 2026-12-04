@@ -1,0 +1,337 @@
+"""기준 데이터와 데모 데이터 넣기. 여러 번 돌려도 같은 결과가 된다(있으면 고치고 없으면 넣는다).
+
+- 항상: 서비스 지역(안암), 건강 조건 표(옛 health_rules.json), 운영자 계정(환경 변수가 있을 때만)
+- BM_DEMO_SEED=1 일 때만: 데모 음식점(옛 menus.json 12개 — 직접 만든 메뉴), 데모 가족·계정, 실제 조사 음식점(candidate, 주문 불가)
+scripts/import_legacy.py 가 같은 함수를 쓴다.
+"""
+from __future__ import annotations
+
+import csv
+import hashlib
+import json
+import logging
+from pathlib import Path
+
+from .core import access, clock
+from .core.config import Settings
+from .core.db import tx
+from .services import auth, family
+
+log = logging.getLogger("bapmajung.seed")
+DEMO_RESTAURANT_REF = "demo:main"
+DEMO_PASSWORD = "demo1234"          # 공개된 데모용 비밀번호(실제 계정에 쓰지 않는다)
+DEMO_ADDRESS = ("서울 성북구 안암로 (데모 주소)", "101동 101호")
+# 서비스 지역 초안: 조사 자료(data/raw/*.csv)에 나온 안암동 주변 도로명. 좌표 계산이 아니라 주소 글자 비교다.
+ANAM_KEYWORDS = ["안암동", "안암로", "개운사길", "고려대로"]
+EXTRA_DEMO_SEEDERS: list = []       # 다른 도메인이 데모 데이터를 더할 때: seed.register_demo_seeder(fn) — fn(conn, st, ctx)
+
+
+def register_demo_seeder(fn) -> None:
+    if fn not in EXTRA_DEMO_SEEDERS:
+        EXTRA_DEMO_SEEDERS.append(fn)
+
+
+def _read_json(path: Path):
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+# ---------------------------------------------------------------- 기준 데이터
+def ensure_service_area(conn) -> int:
+    r = conn.execute("SELECT id FROM service_areas WHERE code = 'anam'").fetchone()
+    if r:
+        return r["id"]
+    return conn.execute("INSERT INTO service_areas(code, name, keywords_json, note) VALUES ('anam', ?, ?, ?)",
+                        ("안암동(고려대 안암캠퍼스 주변)", json.dumps(ANAM_KEYWORDS, ensure_ascii=False),
+                         "초안: 조사 자료에 나온 도로명 기준. 운영자가 바꿀 수 있다.")).lastrowid
+
+
+def service_area_for(conn, road_address: str | None) -> int | None:
+    """주소 글자에 서비스 지역 낱말이 들어 있으면 그 지역 id, 아니면 None(지역 밖)."""
+    text = road_address or ""
+    for r in conn.execute("SELECT id, keywords_json FROM service_areas WHERE active = 1 ORDER BY id"):
+        if any(k and k in text for k in json.loads(r["keywords_json"])):
+            return r["id"]
+    return None
+
+
+def import_health_conditions(conn, st: Settings) -> int:
+    p = st.legacy_data_dir / "health_rules.json"
+    if not p.exists():
+        log.warning("health_rules.json 이 없어 건강 조건 표를 넣지 못했습니다: %s", p)
+        return 0
+    n = 0
+    for i, c in enumerate(_read_json(p).get("conditions", [])):
+        conn.execute(
+            """INSERT INTO health_conditions(id, label, note, limits_json, require_tags_json, basis, sources_json, sort_order)
+               VALUES (?,?,?,?,?,?,?,?)
+               ON CONFLICT(id) DO UPDATE SET label = excluded.label, note = excluded.note, limits_json = excluded.limits_json,
+                 require_tags_json = excluded.require_tags_json, basis = excluded.basis, sources_json = excluded.sources_json,
+                 sort_order = excluded.sort_order""",
+            (c["id"], c["label"], c["note"], json.dumps(c.get("limits") or {}, ensure_ascii=False),
+             json.dumps(c.get("requireTags") or [], ensure_ascii=False), c.get("basis"),
+             json.dumps(c.get("sources") or [], ensure_ascii=False), i))
+        n += 1
+    return n
+
+
+def ensure_admin(conn, st: Settings) -> int | None:
+    """운영자 계정은 환경 변수(BM_ADMIN_LOGIN_ID, BM_ADMIN_PASSWORD)가 있을 때만 만든다. 이미 있으면 건드리지 않는다."""
+    if not (st.admin_login_id and st.admin_password):
+        return None
+    r = conn.execute("SELECT id FROM users WHERE login_id = ?", (st.admin_login_id,)).fetchone()
+    if r:
+        return r["id"]
+    if auth.check_password_rules(st.admin_password, st.admin_login_id, st) or not auth.LOGIN_ID_RE.fullmatch(st.admin_login_id):
+        log.error("운영자 계정을 만들지 못했습니다: 아이디 또는 비밀번호가 규칙에 맞지 않습니다.")
+        return None
+    return auth.create_user(conn, st, role="admin", display_name="운영자", login_id=st.admin_login_id, password=st.admin_password)
+
+
+# ---------------------------------------------------------------- 데모 음식점(옛 메뉴 12개)
+def import_demo_restaurant(conn, st: Settings) -> int | None:
+    mp, np_ = st.legacy_data_dir / "menus.json", st.legacy_data_dir / "nutrition.json"
+    if not mp.exists():
+        log.warning("menus.json 이 없어 데모 음식점을 만들지 못했습니다: %s", mp)
+        return None
+    now = clock.now_iso()
+    area = ensure_service_area(conn)
+    r = conn.execute("SELECT id FROM restaurants WHERE external_ref = ?", (DEMO_RESTAURANT_REF,)).fetchone()
+    if r:
+        rid = r["id"]
+    else:
+        rid = conn.execute(
+            """INSERT INTO restaurants(external_ref, name, status, admin_approved, approved_at, category, description, road_address,
+                                       service_area_id, hours_text, delivery_available, takeout_available, min_order_amount, delivery_fee,
+                                       prep_minutes_default, created_at, updated_at)
+               VALUES (?,?,'demo',1,?,?,?,?,?,?,1,1,?,?,?,?,?)""",
+            (DEMO_RESTAURANT_REF, "밥마중 데모 식당", now, "한식",
+             "밥마중이 시연용으로 만든 데모 가게예요. 실제 가게가 아니고, 주문해도 음식이 배달되지 않아요.",
+             DEMO_ADDRESS[0], area, "매일 24시간(데모)", 7000, 2000, 15, now, now)).lastrowid
+    for wd in range(7):
+        conn.execute("INSERT OR IGNORE INTO restaurant_hours(restaurant_id, weekday, open_time, close_time) VALUES (?,?,'00:00','24:00')", (rid, wd))
+    nutrition = _read_json(np_).get("menus", {}) if np_.exists() else {}
+    cats = {}
+    for i, m in enumerate(_read_json(mp)):
+        c = m["category"]
+        if c not in cats:
+            conn.execute("INSERT OR IGNORE INTO menu_categories(restaurant_id, name, sort_order) VALUES (?,?,?)", (rid, c, len(cats)))
+            cats[c] = conn.execute("SELECT id FROM menu_categories WHERE restaurant_id = ? AND name = ?", (rid, c)).fetchone()["id"]
+        vals = (cats[c], m["name"], m.get("description"), m["price"], c, json.dumps(m.get("nutritionTags") or [], ensure_ascii=False),
+                json.dumps(m.get("allergens") or [], ensure_ascii=False), 0 if m.get("available") is False else 1, i, now)
+        ex = conn.execute("SELECT id FROM menus WHERE restaurant_id = ? AND code = ?", (rid, m["id"])).fetchone()
+        if ex:
+            mid = ex["id"]
+            conn.execute(
+                """UPDATE menus SET category_id = ?, name = ?, description = ?, price = ?, food_category = ?, tags_json = ?, allergens_json = ?,
+                          allergen_status = 'declared', is_available = ?, sort_order = ?, updated_at = ? WHERE id = ?""", vals + (mid,))
+        else:
+            mid = conn.execute(
+                """INSERT INTO menus(category_id, name, description, price, food_category, tags_json, allergens_json, allergen_status,
+                                     is_available, sort_order, updated_at, restaurant_id, code, created_at)
+                   VALUES (?,?,?,?,?,?,?,'declared',?,?,?,?,?,?)""", vals + (rid, m["id"], now)).lastrowid
+        n = nutrition.get(m["id"])
+        if n:
+            conf = n.get("confidence") if n.get("confidence") in ("verified", "medium", "low", "none") else "none"
+            conn.execute(
+                """INSERT INTO menu_nutrition(menu_id, kcal, sodium_mg, sugars_g, protein_g, potassium_mg, confidence, basis, sources_json, updated_at)
+                   VALUES (?,?,?,?,?,?,?,?,?,?)
+                   ON CONFLICT(menu_id) DO UPDATE SET kcal = excluded.kcal, sodium_mg = excluded.sodium_mg, sugars_g = excluded.sugars_g,
+                     protein_g = excluded.protein_g, potassium_mg = excluded.potassium_mg, confidence = excluded.confidence,
+                     basis = excluded.basis, sources_json = excluded.sources_json, updated_at = excluded.updated_at""",
+                (mid, n.get("kcal"), n.get("sodium_mg"), n.get("sugars_g"), n.get("protein_g"), n.get("potassium_mg"), conf,
+                 n.get("basis"), json.dumps(n.get("sources") or [], ensure_ascii=False), now))
+        # 옵션 시연용: '정식' 메뉴에 "밥 양" 고르기(데모 데이터)
+        if m["name"].endswith("정식") and not conn.execute("SELECT 1 FROM menu_option_groups WHERE menu_id = ?", (mid,)).fetchone():
+            gid = conn.execute("INSERT INTO menu_option_groups(menu_id, name, min_select, max_select) VALUES (?, '밥 양', 1, 1)", (mid,)).lastrowid
+            for j, (name, delta) in enumerate((("보통", 0), ("적게", 0), ("많이", 1000))):
+                conn.execute("INSERT INTO menu_options(group_id, name, price_delta, sort_order) VALUES (?,?,?,?)", (gid, name, delta, j))
+    return rid
+
+
+# ---------------------------------------------------------------- 실제 조사 음식점(candidate)
+def _yn(v: str | None):
+    v = (v or "").strip().upper()
+    return 1 if v.startswith("Y") else 0 if v.startswith("N") else None
+
+
+def _int(v: str | None):
+    v = (v or "").replace(",", "").strip()
+    return int(v) if v.isdigit() else None
+
+
+def _candidate_files(st: Settings) -> tuple[list[Path], list[Path]]:
+    """검증을 거친 최종 파일(data/anam_restaurant_candidates.csv)이 있으면 그것을, 없으면 조사 원본(data/raw/)을 쓴다."""
+    d = st.research_data_dir
+    final_r = d / "anam_restaurant_candidates.csv"
+    if final_r.exists():
+        fm = d / "anam_menu_candidates.csv"
+        return [final_r], ([fm] if fm.exists() else [])
+    return sorted((d / "raw").glob("anam_restaurants_*.csv")), sorted((d / "raw").glob("anam_menus_*.csv"))
+
+
+def import_candidates(conn, st: Settings) -> dict:
+    """조사한 실제 음식점을 넣는다. 제휴 전이므로 candidate 로만 들어가고 주문할 수 없다(헌장 2-3).
+    이미 있는 가게는 조사 칸만 고치고 status·운영자 승인은 건드리지 않는다. 알레르기 정보는 '없음(unknown)'으로 둔다."""
+    rfiles, mfiles = _candidate_files(st)
+    now = clock.now_iso()
+    out = {"restaurants": 0, "menus": 0, "files": [p.name for p in rfiles + mfiles]}
+    ids = {}
+    for p in rfiles:
+        with open(p, encoding="utf-8-sig", newline="") as f:
+            for row in csv.DictReader(f):
+                ref = "raw:" + (row.get("rid") or "").strip()
+                if ref == "raw:" or not (row.get("name") or "").strip():
+                    continue
+                status = (row.get("partner_status") or "candidate").strip()
+                if status not in ("candidate", "contacted", "onboarding"):     # 파일로는 partner·demo 를 만들 수 없다(운영자 승인 필요)
+                    status = "candidate"
+                notes = "; ".join(x for x in ((row.get("notes") or "").strip(),
+                                              "배달(조사): " + row["delivery_available"].strip() if (row.get("delivery_available") or "").strip() else "") if x)
+                vals = (row["name"].strip(), (row.get("category") or "").strip() or None, (row.get("address") or "").strip() or None,
+                        service_area_for(conn, row.get("address")), (row.get("hours") or "").strip() or None,
+                        _yn(row.get("delivery_available")), _yn(row.get("takeout_available")), _int(row.get("min_order")), _int(row.get("delivery_fee")),
+                        (row.get("source_url") or "").strip() or None, (row.get("source_type") or "").strip() or None,
+                        (row.get("verified_date") or "").strip() or None, (row.get("verify_status") or "").strip() or "미확인", notes or None, now)
+                ex = conn.execute("SELECT id FROM restaurants WHERE external_ref = ?", (ref,)).fetchone()
+                if ex:
+                    conn.execute(
+                        """UPDATE restaurants SET name = ?, category = ?, road_address = ?, service_area_id = ?, hours_text = ?, delivery_available = ?,
+                                  takeout_available = ?, min_order_amount = ?, delivery_fee = ?, source_url = ?, source_type = ?, verified_date = ?,
+                                  verify_status = ?, source_notes = ?, updated_at = ? WHERE id = ?""", vals + (ex["id"],))
+                    ids[row["rid"].strip()] = ex["id"]
+                else:
+                    ids[row["rid"].strip()] = conn.execute(
+                        """INSERT INTO restaurants(name, category, road_address, service_area_id, hours_text, delivery_available, takeout_available,
+                                                   min_order_amount, delivery_fee, source_url, source_type, verified_date, verify_status, source_notes,
+                                                   updated_at, external_ref, status, admin_approved, created_at)
+                           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?)""", vals + (ref, status, now)).lastrowid
+                out["restaurants"] += 1
+    for p in mfiles:
+        with open(p, encoding="utf-8-sig", newline="") as f:
+            for i, row in enumerate(csv.DictReader(f)):
+                rid = ids.get((row.get("rid") or "").strip())
+                name = (row.get("menu_name") or "").strip()
+                if not rid or not name:
+                    continue
+                code = "c-" + hashlib.sha1(name.encode("utf-8")).hexdigest()[:10]
+                vals = (name, (row.get("description") or "").strip() or None, _int(row.get("price_krw")),
+                        (row.get("source_url") or "").strip() or None, (row.get("verified_date") or "").strip() or None,
+                        (row.get("verify_status") or "").strip() or "미확인", (row.get("notes") or "").strip() or None, i, now)
+                ex = conn.execute("SELECT id FROM menus WHERE restaurant_id = ? AND code = ?", (rid, code)).fetchone()
+                if ex:
+                    conn.execute("""UPDATE menus SET name = ?, description = ?, price = ?, source_url = ?, verified_date = ?, verify_status = ?,
+                                           source_notes = ?, sort_order = ?, updated_at = ? WHERE id = ?""", vals + (ex["id"],))
+                else:
+                    conn.execute("""INSERT INTO menus(name, description, price, source_url, verified_date, verify_status, source_notes, sort_order,
+                                                      updated_at, restaurant_id, code, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+                                 vals + (rid, code, now))
+                out["menus"] += 1
+    return out
+
+
+# ---------------------------------------------------------------- 데모 계정·가족
+def _demo_user(conn, st: Settings, *, login_id: str, role: str, name: str) -> int:
+    r = conn.execute("SELECT id FROM users WHERE login_id = ?", (login_id,)).fetchone()
+    if r:
+        return r["id"]
+    return auth.create_user(conn, st, role=role, display_name=name, login_id=login_id, password=DEMO_PASSWORD, is_demo=True)
+
+
+def _demo_member(conn, st: Settings, fid: int, guardian_id: int, *, role: str, name: str, relation: str, title: str, band: str | None, share: bool) -> int:
+    r = conn.execute(
+        """SELECT m.user_id FROM family_members m JOIN users u ON u.id = m.user_id
+           WHERE m.family_id = ? AND u.display_name = ? AND m.member_role = ? AND m.status <> 'unlinked'""", (fid, name, role)).fetchone()
+    if r:
+        return r["user_id"]
+    now = clock.now_iso()
+    uid = auth.create_user(conn, st, role=role, display_name=name, child_age_band=band, managed=True, is_demo=True)
+    mid = conn.execute(
+        """INSERT INTO family_members(family_id, user_id, member_role, relation_label, guardian_title, status, created_by_user_id,
+                                      created_at, updated_at, consented_at) VALUES (?,?,?,?,?,'active',?,?,?,?)""",
+        (fid, uid, role, relation, title, guardian_id, now, now, now)).lastrowid
+    kind, by = ("child_guardian", guardian_id) if role == "child" else ("family_link", uid)
+    conn.execute("INSERT INTO consents(user_id, kind, version, granted, given_by_user_id, related_id, created_at) VALUES (?,?,?,1,?,?,?)",
+                 (uid, kind, st.privacy_version, by, mid, now))
+    if share and role != "child":      # 데모 어르신은 시연을 위해 공유를 모두 켜 둔다(실제 연결의 기본값은 전부 꺼짐)
+        access.set_scopes(conn, mid, {s: True for s in access.SCOPES}, uid)
+    return uid
+
+
+def _demo_address(conn, user_id: int, by: int, area: int) -> None:
+    if conn.execute("SELECT 1 FROM addresses WHERE user_id = ? AND is_demo = 1", (user_id,)).fetchone():
+        return
+    now = clock.now_iso()
+    conn.execute(
+        """INSERT INTO addresses(user_id, label, road_address, detail, service_area_id, is_default, is_demo, created_by_user_id, created_at, updated_at)
+           VALUES (?, '집', ?, ?, ?, 1, 1, ?, ?, ?)""", (user_id, DEMO_ADDRESS[0], DEMO_ADDRESS[1], area, by, now, now))
+
+
+def put_profile_item(conn, user_id: int, kind: str, key: str, value, *, source: str, confirm_status: str, by_user_id: int | None) -> bool:
+    """개인화 항목 하나(같은 종류·이름이 이미 있으면 그대로 둔다). 넣었으면 True."""
+    if conn.execute("SELECT 1 FROM profile_items WHERE user_id = ? AND kind = ? AND key = ? AND deleted_at IS NULL", (user_id, kind, key)).fetchone():
+        return False
+    now = clock.now_iso()
+    sensitive = 1 if kind in ("allergy", "health_condition", "dietary_restriction") else 0
+    conn.execute(
+        """INSERT INTO profile_items(user_id, kind, key, value_json, source, confirm_status, is_sensitive, created_by_user_id,
+                                     confirmed_by_user_id, confirmed_at, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+        (user_id, kind, key, json.dumps(value, ensure_ascii=False), source, confirm_status, sensitive, by_user_id,
+         by_user_id if confirm_status == "confirmed" else None, now if confirm_status == "confirmed" else None, now, now))
+    return True
+
+
+def seed_demo_accounts(conn, st: Settings, restaurant_id: int | None) -> dict:
+    """데모 가족(보호자 1 + 어르신 1 + 아이 2), 일반 사용자, 데모 가게 사장님. 모두 지어낸 이름·주소다(is_demo=1)."""
+    area = ensure_service_area(conn)
+    demo = {}
+    p = st.legacy_data_dir / "demo_accounts.json"
+    legacy = _read_json(p) if p.exists() else {}
+    g = _demo_user(conn, st, login_id="demo", role="guardian", name=(legacy.get("guardian") or {}).get("name") or "이정민")
+    fid = family.ensure_family(conn, g, auth.get_user(conn, g)["display_name"])
+    senior = _demo_member(conn, st, fid, g, role="senior", name=(legacy.get("parent") or {}).get("name") or "김순자",
+                          relation="어머니", title="따님", band=None, share=True)
+    kid1 = _demo_member(conn, st, fid, g, role="child", name="하늘", relation="첫째", title="엄마", band="lower_elementary", share=True)
+    kid2 = _demo_member(conn, st, fid, g, role="child", name="별", relation="둘째", title="엄마", band="preschool", share=True)
+    general = _demo_user(conn, st, login_id="demouser", role="general", name="박일반")
+    merchant = _demo_user(conn, st, login_id="demostore", role="merchant", name="데모 식당 사장님")
+    for uid in (g, senior, kid1, kid2, general):
+        _demo_address(conn, uid, g if uid in (senior, kid1, kid2) else uid, area)
+    if restaurant_id:
+        conn.execute("INSERT OR IGNORE INTO restaurant_staff(restaurant_id, user_id, staff_role, created_at) VALUES (?,?, 'owner', ?)",
+                     (restaurant_id, merchant, clock.now_iso()))
+    # 데모 어르신의 선호·제한(옛 sample_settings.json — 지어낸 값). 건강 정보 동의도 데모로 넣는다(PR-10).
+    sp = st.legacy_data_dir / "sample_settings.json"
+    if sp.exists():
+        s = _read_json(sp)
+        if not conn.execute("SELECT 1 FROM consents WHERE user_id = ? AND kind = 'health_info'", (senior,)).fetchone():
+            conn.execute("INSERT INTO consents(user_id, kind, version, granted, given_by_user_id, created_at) VALUES (?, 'health_info', ?, 1, ?, ?)",
+                         (senior, st.privacy_version, senior, clock.now_iso()))
+        for kind, key_list in (("allergy", s.get("allergies")), ("required_tag", s.get("requiredTags")),
+                               ("category_pref", s.get("preferredCategories")), ("tag_pref", s.get("preferredTags"))):
+            for k in key_list or []:
+                put_profile_item(conn, senior, kind, k, True, source="guardian_entered", confirm_status="confirmed", by_user_id=g)
+    demo.update(guardian=g, family=fid, senior=senior, child_lower=kid1, child_preschool=kid2, general=general, merchant=merchant,
+                restaurant=restaurant_id)
+    return demo
+
+
+def seed_demo(conn, st: Settings) -> dict:
+    with tx(conn):
+        rid = import_demo_restaurant(conn, st)
+        cand = import_candidates(conn, st)
+        ctx = seed_demo_accounts(conn, st, rid)
+        for fn in EXTRA_DEMO_SEEDERS:
+            fn(conn, st, ctx)
+    return {"demo": ctx, "candidates": cand}
+
+
+def bootstrap(conn, st: Settings) -> None:
+    """서버가 뜰 때 한 번."""
+    with tx(conn):
+        ensure_service_area(conn)
+        import_health_conditions(conn, st)
+        ensure_admin(conn, st)
+    if st.demo_seed:
+        out = seed_demo(conn, st)
+        log.info("데모 데이터 준비: 조사 음식점 %d곳·메뉴 %d개(candidate)", out["candidates"]["restaurants"], out["candidates"]["menus"])

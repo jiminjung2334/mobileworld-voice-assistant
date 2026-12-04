@@ -25,14 +25,14 @@
   --bm-c-brand-tint: #FDEBDC;     /* 고른 칩·지금 탭·강조 면 */
 
   /* 글자 */
-  --bm-c-text: #231A14;           /* 먹색 본문: bg 16.06 / surface 17.08 / surface-2 15.08 / tint 14.72 */
+  --bm-c-text: #231A14;           /* 먹색 본문: bg 16.06 / surface 17.08 / surface-2 15.18 / tint 14.72 */
   --bm-c-text-sub: #4A3828;       /* 보조 글자: bg 10.46 / surface 11.13 */
-  --bm-c-text-muted: #6B5546;     /* 덜 중요한 글자(일반 모드 전용): bg 6.55 / surface 6.97. 고령자·아동 모드에서는 text-sub 로 바뀐다 */
+  --bm-c-text-muted: #6B5546;     /* 덜 중요한 글자(일반 모드 전용): bg 6.55 / surface 6.97 / surface-2 6.19. 고령자·아동 모드에서는 text-sub 로 바뀐다 */
   --bm-c-on-dark: #FFFFFF;
 
   /* 선 */
   --bm-c-line: #EDD6BF;           /* 꾸밈용 구분선(식별에 필요하지 않은 선) */
-  --bm-c-line-strong: #8F7861;    /* 입력칸·누르는 카드의 테두리: bg 3.93 / surface 4.18 (비글자 3:1 이상) */
+  --bm-c-line-strong: #8F7861;    /* 입력칸·누르는 카드의 테두리: bg 3.93 / surface 4.18 / surface-2 3.71 (비글자 3:1 이상) */
 
   /* 브랜드: 홍시색(테라코타 오렌지) */
   --bm-c-brand: #C2410C;          /* 주 버튼 바탕. 흰 글자 5.18 */
@@ -43,13 +43,14 @@
 
   /* 상태색 — 색만으로 뜻을 전하지 않는다(그림 + 글자 필수) */
   --bm-c-success: #1F5E3A;        /* 글자: surface 7.72 / bg 7.26 / success-tint 6.66 */
-  --bm-c-success-fill: #2E6B30;   /* 채움(끝난 단계 표시). 흰 글자 6.44 */
+  --bm-c-success-strong: #1E4A2B; /* 고령자·아동 모드 글자: success-tint 8.76 / bg 9.54 */
+  --bm-c-success-fill: #2E6B30;   /* 채움(끝난 단계 표시). 흰 글자 6.44 / bg 6.05 */
   --bm-c-success-tint: #E4F2E4;
   --bm-c-warning: #7A4200;        /* 글자: surface 8.06 / bg 7.57 / warning-tint 7.16 */
   --bm-c-warning-fill: #9A6E1B;   /* 채움·테두리(비글자): bg 4.27 / warning-tint 4.04 */
   --bm-c-warning-tint: #FFF1C7;
   --bm-c-danger: #9E1F18;         /* 글자·채움: surface 7.89 / bg 7.41 / danger-tint 6.70. 흰 글자 7.89 */
-  --bm-c-danger-strong: #7A1712;  /* 연분홍 바탕 위 글자: #FDE2DE 8.73 */
+  --bm-c-danger-strong: #7A1712;  /* 고령자·아동 모드 글자: danger-tint 9.11 / #FDE2DE 8.73 / bg 10.08. 흰 글자 10.72 */
   --bm-c-danger-tint: #FDE8E4;
   /* 시범 표시색(청록) — "데모 가게·테스트 결제·예시 이미지"처럼 '진짜가 아님'을 알리는 표시에만 쓴다 */
   --bm-c-demo: #0F4F54;           /* 글자: surface 9.26 / bg 8.71 / demo-tint 7.92 */
@@ -66,10 +67,10 @@
 
   --bm-c-focus: #231A14;          /* 포커스 윤곽선: bg 16.06 */
   --bm-c-scrim: rgba(35, 26, 20, 0.52);
-  --bm-c-photo-label: rgba(35, 26, 20, 0.84); /* 사진 위 "예시 이미지" 표시 바탕. 흰 사진 위에서도 흰 글자 9.0 이상 */
+  --bm-c-photo-label: rgba(35, 26, 20, 0.84); /* 사진 위 "예시" 표시 바탕. 가장 불리한 흰 사진 위에서도 흰 글자 10.33 */
 
-  /* 글꼴: 시스템 글꼴만(외부 글꼴을 내려받지 않는다) */
-  --bm-font: system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", "Noto Sans CJK KR", sans-serif;
+  /* 글꼴: 기기에 있는 한글 고딕만 쓴다(외부 글꼴을 내려받지 않는다). 기존 앱과 같은 순서 */
+  --bm-font: "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", "Noto Sans CJK KR", system-ui, sans-serif;
 
   /* 간격 단계(모든 모드 같음). 4의 배수 */
   --bm-space-1: 4px;
@@ -107,6 +108,7 @@
 /* 2-1. 일반 모드(기본): 정보가 많은 탐색 화면. 본문 16px, 누르는 곳 44px 이상 */
 :root, [data-mode] {
   --bm-mode: general;
+  --bm-fs-floor: 13px;              /* 이 모드에서 가장 작은 글자(px) */
   --bm-fs-caption-base: 0.8125rem;  /* 13px 배지·메타 */
   --bm-fs-sub-base: 0.875rem;       /* 14px 보조 글자 */
   --bm-fs-body-base: 1rem;          /* 16px 본문 */
@@ -146,14 +148,17 @@
   --bm-shadow-btn-primary: none;    /* 주 버튼 아래 그림자 */
   --bm-press-shift: 0px;            /* 눌렀을 때 내려가는 거리 */
 
-  --bm-thumb: 72px;                 /* 목록·메뉴 카드의 작은 그림 한 변 */
+  --bm-thumb: 72px;                 /* 메뉴 카드의 작은 그림 한 변(목록 행은 이것의 0.78배) */
   --bm-photo-h: 148px;              /* 음식점 카드 위 사진 높이 */
 
   /* 모드에 따라 바뀌는 색 */
   --bm-c-text-meta: var(--bm-c-text-muted);
-  --bm-c-price: var(--bm-c-brand-text);
+  --bm-c-price: var(--bm-c-brand-text);              /* 강조 글자(가격·링크·지금 단계) */
+  --bm-c-ok-text: var(--bm-c-success);
+  --bm-c-bad-text: var(--bm-c-danger);
   --bm-c-card-line: var(--bm-c-line);
   --bm-c-btn2-bg: var(--bm-c-surface);
+  --bm-c-btn2-hover: var(--bm-c-surface-2);
   --bm-c-btn2-line: var(--bm-c-line-strong);
   --bm-c-btn2-text: var(--bm-c-text);
   --bm-c-btn-danger-bg: var(--bm-c-surface);
@@ -164,6 +169,7 @@
 /* 2-2. 고령자 모드: 모든 글자 22px 이상, 핵심 26px 이상, 누르는 곳 60px 이상, 사이 24px 이상 (A01·A07·A08) */
 [data-mode="senior"] {
   --bm-mode: senior;
+  --bm-fs-floor: 22px;
   --bm-fs-caption-base: 1.375rem;   /* 22px (하한) */
   --bm-fs-sub-base: 1.375rem;       /* 22px */
   --bm-fs-body-base: 1.5rem;        /* 24px */
@@ -205,9 +211,12 @@
   --bm-photo-h: 200px;
 
   --bm-c-text-meta: var(--bm-c-text-sub);          /* 흐린 글자를 쓰지 않는다 */
-  --bm-c-price: #8E3210;                            /* 가격: bg 7.55 / surface 8.03 / tint 6.92 */
+  --bm-c-price: #8E3210;                            /* 강조 글자: bg 7.55 / surface 8.03 / tint 6.92 */
+  --bm-c-ok-text: var(--bm-c-success-strong);       /* 모든 글자 7:1 이상이 되게 진한 쪽을 쓴다 */
+  --bm-c-bad-text: var(--bm-c-danger-strong);
   --bm-c-card-line: var(--bm-c-line-strong);        /* 누르는 카드의 테두리가 3:1 이상 */
-  --bm-c-btn2-bg: #FFE7A3;                          /* 버터색 보조 버튼. 먹색 14.00 */
+  --bm-c-btn2-bg: #FFE7A3;                          /* 버터색 보조 버튼. 먹색 14.28 */
+  --bm-c-btn2-hover: #FFDD85;
   --bm-c-btn2-line: #9A6E1B;                        /* bg 4.27 */
   --bm-c-btn2-text: #241710;
   --bm-c-btn-danger-bg: #FDE2DE;                    /* 연분홍 취소 버튼 */
@@ -218,6 +227,7 @@
 /* 2-3. 아동 모드: 그림이 먼저, 글은 보조. 누르는 곳 76px(약 2cm) 이상, 한 화면에 한 가지 일 */
 [data-mode="child"] {
   --bm-mode: child;
+  --bm-fs-floor: 18px;
   --bm-fs-caption-base: 1.125rem;   /* 18px (하한) */
   --bm-fs-sub-base: 1.125rem;       /* 18px */
   --bm-fs-body-base: 1.25rem;       /* 20px */
@@ -260,8 +270,11 @@
 
   --bm-c-text-meta: var(--bm-c-text-sub);
   --bm-c-price: #8E3210;
+  --bm-c-ok-text: var(--bm-c-success-strong);
+  --bm-c-bad-text: var(--bm-c-danger-strong);
   --bm-c-card-line: var(--bm-c-line-strong);
   --bm-c-btn2-bg: #FFE7A3;
+  --bm-c-btn2-hover: #FFDD85;
   --bm-c-btn2-line: #9A6E1B;
   --bm-c-btn2-text: #241710;
   --bm-c-btn-danger-bg: #FDE2DE;
