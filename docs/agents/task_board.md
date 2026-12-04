@@ -11,7 +11,7 @@
 - T006 | P1 | competitor-analyst | 땡겨요 기능 조사 | DONE(2차: Y 9→16, 미확인 17→10 — 남은 10개는 앱 전용 화면) | 2 | docs/01_parts/ddangyo.*
 - T007 | P2 | local-market-researcher | 안암 음식점 A(죽·한식·국밥·생선·건강식·도시락) | DOING(재시도: 1차 2곳·4메뉴) | 2 | data/raw/*_A.csv
 - T008 | P2 | local-market-researcher | 안암 음식점 B(면·분식·아동) | DONE(9곳·122메뉴, 전부 부분확인 — 검증은 fact-checker 예정) | 1 | data/raw/*_B.csv
-- T009 | P4 | payment-engineer | PG 테스트 환경 조사·결제 설계안 | DOING | 1 | docs/04_payment_design.md
+- T009 | P4 | payment-engineer | PG 테스트 환경 조사·결제 설계안 | DONE(설계안 완료. 실제 승인·취소·웹훅은 계정 없이 확인 불가 → C02) | 1 | docs/04_payment_design.md
 - T010 | P7 | privacy-security-engineer | 개인정보·아동·건강정보 요건 조사 | DONE(2차: 법령 8개 원문 대조, PR-01~37. 일부 고시·해석은 '확인 필요'로 남김) | 2 | docs/07_privacy_requirements.md
 - T011 | P10 | devops-engineer | 배포 환경 조사 | DONE | 1 | docs/research/deployment_options.md
 - T012 | P5 | accessibility-specialist | 고령자 접근성 요구사항 | DONE(KWCAG 원문·정부 가이드는 미확인으로 표시) | 1 | docs/05_accessibility_requirements.md

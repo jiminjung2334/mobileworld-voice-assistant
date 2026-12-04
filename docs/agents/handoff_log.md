@@ -21,3 +21,6 @@
 - **T002 developer → Manager·backend-engineer·frontend-engineer·designer·qa-tester**: 기준선(v5 사본) node 로직 54/0·UI 6/0·v4 34/0, run_tests.py 160/0, ui_lint 141항목 문제 0, 백엔드 20/0, 통합 13/0, e2e A·B 각 9/9. 11/16 실행본은 split.html 수정 때문에 run_tests 154/6.
   핵심: 배포본(8443)은 v5 SQLite 백엔드를 쓰지 않음, 옮길 사용자 데이터 없음(시드만), 업무 규칙이 3벌(mock_api.js·rules.py·음성 logic.py), 최신 화면 모양은 서빙 때 문자열 치환으로 덧씌운 것, 결제는 글자뿐, 주문 상태는 시간 계산, 보호자 1:어르신 1, '저염' 태그와 나트륨 수치 불일치, 가족 번호 시도 제한 없음.
   스택(FastAPI+SQLite) 찬성. 단 file:// 지원 포기, 워커 1개 + BEGIN IMMEDIATE + 동시 주문 테스트 필요. → T016 지시서에 반영. 기준선 도우미는 tests/legacy_baseline/ 에 보존.
+- **T009 payment-engineer → Manager·backend-engineer·privacy-security-engineer·devops-engineer**: 토스페이먼츠 공식 문서 약 45쪽 조사 + 결제 설계안(`docs/04_payment_design.md`). 실제 호출 api.tosspayments.com 13회·브라우저 6회: 결제 UI 렌더링과 오류 응답은 확인, **승인 성공·취소·웹훅은 미확인**(테스트 카드번호가 없어 사람의 카드 인증이 필요, 웹훅은 개발자센터 로그인 필요).
+  자동결제(빌링)는 공식 문서상 '리스크 검토 및 추가 계약 후 사용' → 보호자 카드 무인 결제는 일반 연동만으로 불가. 설계: mock(기본) / toss_test(test_ 키 있을 때만, live_ 키면 시작 거부), 한도 예약 → 승인 → 결제 → 확정/해제.
+  보고된 문제: 오늘 토스 문서에는 테스트 키가 없어, 공식 샘플 저장소의 옛 커밋에 있던 문서용 키로 호출했다고 스스로 보고. → Manager 판단 D12: 그 키는 더 쓰지 않는다. backend-engineer(T016)에게 설계안 반영과 소유 결정(D13)을 SendMessage 로 전달.
