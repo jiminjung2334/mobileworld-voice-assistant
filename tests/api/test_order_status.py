@@ -34,6 +34,12 @@ def test_who_may_change_what():
     assert ok("awaiting_approval", "awaiting_payment", "guardian") and not ok("awaiting_approval", "awaiting_payment", "customer")
     assert ok("paid", "canceled", "customer") and not ok("accepted", "canceled", "customer")     # 접수 뒤에는 직접 취소 불가
     assert S.customer_can_cancel("paid") and not S.customer_can_cancel("cooking")
+    # D16: 접수 전에는 바로 취소, 접수 뒤에는 취소 요청, 조리 시작 뒤에는 음식점·운영자만
+    assert [S.cancel_mode(s) for s in ("awaiting_approval", "awaiting_payment", "paid", "accepted", "cooking", "ready", "delivering", "delivered")] == \
+        ["direct", "direct", "direct", "request", "none", "none", "none", "none"]
+    assert ok("accepted", "canceled", "merchant") and ok("cooking", "canceled", "merchant") and ok("cooking", "canceled", "admin")
+    assert not ok("cooking", "canceled", "customer") and not ok("cooking", "canceled", "guardian")
+    assert ok("paid", "canceled", "system")                               # D22: 음식점이 5분 안에 접수하지 않으면 자동 취소
     assert ok("ready", "delivering", "delivery_adapter", "delivery") and not ok("ready", "delivering", "delivery_adapter", "pickup")
     assert ok("ready", "picked_up", "merchant", "pickup") and not ok("ready", "picked_up", "merchant", "delivery")
     # 시간이 지났다고 저절로 넘어가는 길은 demo_auto(데모 자동 진행)뿐이고, system 은 진행 단계를 올릴 수 없다
@@ -46,7 +52,7 @@ def test_who_may_change_what():
 
 
 def _order(api, status="paid", **kw):
-    fam = api.family(seniors=1, share=["orders"])
+    fam = api.family(seniors=1)
     shop = api.merchant()
     mid = api.menu(shop.restaurant_id, "들깨미역국 정식", 8500)
     o = api.order(fam.seniors[0].user_id, shop.restaurant_id, [(mid, 1)], status=status, **kw)
@@ -66,7 +72,7 @@ def test_full_delivery_path_writes_history_and_events(api, db):
     hist = order_status.history(db, o["id"])
     assert [h["status"] for h in hist] == ["awaiting_payment", "paid", "accepted", "cooking", "ready", "delivering", "delivered"]
     assert [h["actor_type"] for h in hist][1:] == [a for _, a, _ in steps] and hist[0]["from"] is None
-    # 어르신과 (주문 내역 공유를 켠) 보호자가 같은 상태를 받는다 — 음식점이 바꾸면 사용자·보호자 화면에 반영(원문 7.3)
+    # 어르신과 연결된 보호자가 같은 상태를 받는다 — 음식점이 바꾸면 사용자·보호자 화면에 반영(원문 7.3)
     for c in (fam.seniors[0], fam.guardian):
         got = [e["payload"]["status"] for e in api.events(c, types=("order.status_changed",)) if e["payload"]["order_id"] == o["public_id"]]
         assert got == ["paid", "accepted", "cooking", "ready", "delivering", "delivered"]

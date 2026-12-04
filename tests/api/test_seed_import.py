@@ -53,6 +53,9 @@ def test_demo_seed_contents(demo_app):
     assert conn.execute("SELECT count(*) FROM users WHERE role = 'admin'").fetchone()[0] == 0    # 운영자 계정은 시드로 만들지 않는다
     assert conn.execute("SELECT count(*) FROM users WHERE is_demo = 0").fetchone()[0] == 0
     assert conn.execute("SELECT count(*) FROM reviews").fetchone()[0] == 0                       # 가짜 리뷰를 만들지 않는다
+    assert [tuple(r) for r in conn.execute("SELECT sigungu, dong FROM service_areas ORDER BY id")] == [("성북구", "안암동"), ("성북구", "종암동"), ("동대문구", "제기동")]
+    addr = conn.execute("SELECT * FROM addresses WHERE is_demo = 1").fetchall()
+    assert len(addr) == 5 and all(a["dong"] == "안암동" and a["service_area_id"] and "데모 주소" in a["detail"] for a in addr)
     conn.close()
 
 
@@ -60,11 +63,18 @@ def test_real_restaurants_are_candidates_only(demo_app):
     app, st = demo_app
     conn = app_db.connect(st.db_path)
     rows = conn.execute("SELECT * FROM restaurants WHERE external_ref LIKE 'raw:%'").fetchall()
-    assert len(rows) >= 9
-    assert {r["status"] for r in rows} <= {"candidate", "contacted", "onboarding"} and all(r["admin_approved"] == 0 for r in rows)
+    import csv
+    src_r = list(csv.DictReader(open(ROOT / "data" / "anam_restaurant_candidates.csv", encoding="utf-8-sig")))
+    src_m = list(csv.DictReader(open(ROOT / "data" / "anam_menu_candidates.csv", encoding="utf-8-sig")))
+    assert len(rows) == len(src_r) >= 20                                                         # 최종 후보 파일의 행 수 그대로
+    assert {r["status"] for r in rows} == {"candidate"} and all(r["admin_approved"] == 0 for r in rows)
     assert all(r["source_url"] and r["verified_date"] and r["verify_status"] for r in rows)       # 출처·확인 날짜가 따라온다
+    assert {r["verify_status"] for r in rows} <= {"확인됨", "부분확인"} and all(r["service_category"] for r in rows)
+    assert all(r["min_order_amount"] is None and r["delivery_fee"] is None for r in rows)         # 빈칸은 '확인 못 함' — 0 으로 채우지 않는다
     menus = conn.execute("SELECT m.* FROM menus m JOIN restaurants r ON r.id = m.restaurant_id WHERE r.external_ref LIKE 'raw:%'").fetchall()
-    assert len(menus) >= 100 and all(m["allergen_status"] == "unknown" and m["allergens_json"] is None for m in menus)
+    assert len(menus) == len(src_m) and all(m["allergen_status"] == "unknown" and m["allergens_json"] is None for m in menus)
+    assert sum(m["price"] is None for m in menus) == sum(not (m["price_krw"] or "").strip() for m in src_m)   # 가격을 못 찾은 메뉴는 NULL
+    assert all(m["source_url"] and m["verified_date"] for m in menus) and any(m["price_note"] for m in menus)   # 메뉴마다 출처(D26)
     assert conn.execute("SELECT count(*) FROM restaurant_staff s JOIN restaurants r ON r.id = s.restaurant_id WHERE r.status <> 'demo'").fetchone()[0] == 0
     conn.close()
 
@@ -93,7 +103,7 @@ def test_demo_accounts_can_log_in(demo_app):
         assert Client(app).post("/api/auth/login", json={"login_id": login, "password": "demo1234"}).status_code == 200
     # 데모로 둘러보기: 비밀번호가 없는 어르신·아이 데모 계정도 들어갈 수 있다(데모 계정만, 운영자 제외)
     accounts = Client(app).ok("GET", "/api/auth/demo-accounts")["accounts"]
-    assert {a["role"] for a in accounts} == {"guardian", "senior", "child", "general", "merchant"}
+    assert {a["role"] for a in accounts} == {"guardian", "senior", "child", "general", "merchant"}       # 데모 운영자는 BM_DEMO_ADMIN 을 켰을 때만
     senior = next(a for a in accounts if a["role"] == "senior")
     s = Client(app)
     me = s.ok("POST", "/api/auth/demo-login", json={"user_id": senior["user_id"]})
@@ -108,10 +118,23 @@ def test_demo_login_refuses_real_and_admin_accounts(demo_app):
     conn = app_db.connect(st.db_path)
     now = "2026-12-04T03:00:00.000Z"
     real = conn.execute("INSERT INTO users(role, login_id, display_name, created_at, updated_at) VALUES ('general', 'real0001', '실사용자', ?, ?)", (now, now)).lastrowid
-    admin = conn.execute("INSERT INTO users(role, login_id, display_name, is_demo, created_at, updated_at) VALUES ('admin', 'adm00001', '운영자', 1, ?, ?)", (now, now)).lastrowid
+    real_admin = conn.execute("INSERT INTO users(role, login_id, display_name, created_at, updated_at) VALUES ('admin', 'adm00001', '운영자', ?, ?)", (now, now)).lastrowid
+    flagged = conn.execute("INSERT INTO users(role, login_id, display_name, is_demo, created_at, updated_at) VALUES ('admin', 'adm00002', '운영자', 1, ?, ?)", (now, now)).lastrowid
     conn.close()
-    for uid in (real, admin, 999999):
+    for uid in (real, real_admin, flagged, 999999):           # 데모 운영자 스위치가 꺼져 있으면 운영자 역할로는 들어갈 수 없다
         assert Client(app).post("/api/auth/demo-login", json={"user_id": uid}).status_code == 404
+
+
+def test_demo_admin_only_with_its_own_switch(settings, tmp_path):
+    """PRD FR-010 은 여섯 유형 모두 데모로 들어가게 한다. 운영자 데모는 따로 켜야 한다(공개 배포에서는 끈다)."""
+    st = settings.with_(db_path=tmp_path / "da.db", demo_seed=True, demo_login=True, demo_admin=True)
+    app = create_app(st)
+    with TestClient(app):
+        accounts = Client(app).ok("GET", "/api/auth/demo-accounts")["accounts"]
+        assert {a["role"] for a in accounts} == {"guardian", "senior", "child", "general", "merchant", "admin"}
+        admin = next(a for a in accounts if a["role"] == "admin")
+        me = Client(app).ok("POST", "/api/auth/demo-login", json={"user_id": admin["user_id"]})
+        assert (me["user"]["role"], me["user"]["is_demo"], me["user"]["home_path"]) == ("admin", True, "/admin/")
 
 
 def test_admin_is_created_only_from_env(settings, tmp_path):
@@ -163,7 +186,7 @@ def test_import_v5_db_twice_gives_same_result(settings, tmp_path):
     m = conn.execute("SELECT m.*, s.display_name FROM family_members m JOIN users s ON s.id = m.user_id WHERE m.member_role = 'senior' AND m.created_by_user_id = ?", (u["id"],)).fetchone()
     assert (m["display_name"], m["status"], m["guardian_title"]) == ("아버지", "invited", "아드님")     # 본인 동의 전이라 연결은 꺼져 있다
     a = conn.execute("SELECT * FROM addresses WHERE user_id = ?", (m["user_id"],)).fetchone()
-    assert a["road_address"].startswith("대전") and a["service_area_id"] is None                    # 안암 밖 주소
+    assert a["detail"].startswith("대전") and a["dong"] is None and a["service_area_id"] is None    # 동을 모르는 옛 주소 → 서비스 준비 지역
     items = {(r["kind"], r["key"]): (r["source"], r["confirm_status"], r["is_sensitive"]) for r in conn.execute("SELECT * FROM profile_items WHERE user_id = ?", (m["user_id"],))}
     assert items[("allergy", "새우")] == ("import_legacy", "unconfirmed", 1) and items[("health_condition", "hypertension")][2] == 1
     assert items[("category_pref", "생선")] == ("import_legacy", "unconfirmed", 0)
@@ -191,7 +214,7 @@ def test_import_v5_db_twice_gives_same_result(settings, tmp_path):
 def test_import_voice_family_json(settings, tmp_path):
     mod = _load_script()
     fj = tmp_path / "family.json"
-    fj.write_text(json.dumps({"settings": {"parentName": "어머니", "guardianTitle": "따님", "address": "서울 성북구 안암로 (가져온 주소)",
+    fj.write_text(json.dumps({"settings": {"parentName": "어머니", "guardianTitle": "따님", "address": "서울 성북구 안암동 (가져온 주소)",
                                            "allergies": ["땅콩"], "preferredCategories": ["죽"]},
                               "orders": [{"id": "o9", "menuId": "m04", "menuName": "전복죽", "category": "죽", "price": 10000,
                                           "orderedBy": "parent", "createdAt": 1762394400000, "cancelled": True}]}, ensure_ascii=False), encoding="utf-8")

@@ -70,10 +70,14 @@ def client_ip_key(request) -> str:
     return security.ip_key(request.app.state.settings.secret_key, client_ip(request))
 
 
-def session_hours(st: Settings, kind: str) -> tuple[int, int]:
-    return {"password": (st.session_idle_hours_password, st.session_abs_hours_password),
-            "device": (st.session_idle_hours_device, st.session_abs_hours_device),
-            "demo": (st.session_idle_hours_demo, st.session_abs_hours_demo)}[kind]
+def session_hours(st: Settings, kind: str, role: str) -> tuple[int, int]:
+    """(안 쓰면 끝나는 시간, 무조건 끝나는 시간). D19: 어르신·아이 기기 30일(쓸 때마다 연장), 보호자·일반 14일, 음식점·운영자 12시간."""
+    if kind == "device":
+        return st.session_idle_hours_device, st.session_abs_hours_device
+    if kind == "demo":
+        return st.session_idle_hours_demo, st.session_abs_hours_demo
+    h = st.session_hours_staff if role in ("merchant", "admin") else st.session_hours_password
+    return h, h
 
 
 def load_actor(conn, st: Settings, token: str | None) -> Actor | None:
@@ -93,7 +97,7 @@ def load_actor(conn, st: Settings, token: str | None) -> Actor | None:
         return None
     idle = r["idle_expires_at"]
     if (now - clock.parse(r["last_seen_at"])).total_seconds() >= TOUCH_EVERY_SEC:
-        idle_h, _ = session_hours(st, r["kind"])
+        idle_h, _ = session_hours(st, r["kind"], r["role"])
         idle = min(clock.iso(now + timedelta(hours=idle_h)), r["expires_at"])
         conn.execute("UPDATE sessions SET last_seen_at = ?, idle_expires_at = ? WHERE id = ?", (now_s, idle, r["sid"]))
     return Actor(user_id=r["uid"], role=r["role"], display_name=r["display_name"], child_age_band=r["child_age_band"],

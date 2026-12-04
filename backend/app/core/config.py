@@ -41,11 +41,11 @@ class Settings:
     trust_proxy_headers: bool = False                # 터널·프록시 뒤(127.0.0.1 에만 묶었을 때)에서만 1
     allowed_origins: tuple = ()                      # 추가로 허용할 Origin (기본은 같은 주소만)
 
-    # 세션(시간 단위). 쓰지 않으면 idle 뒤에, 계속 써도 abs 뒤에 끝난다.
-    session_idle_hours_password: int = 24 * 7
-    session_abs_hours_password: int = 24 * 30
-    session_idle_hours_device: int = 24 * 90
-    session_abs_hours_device: int = 24 * 365
+    # 세션 유지 시간(D19, 시간 단위)
+    session_hours_password: int = 24 * 14            # 보호자·일반(비밀번호 로그인): 14일
+    session_hours_staff: int = 12                    # 음식점·운영자: 12시간
+    session_idle_hours_device: int = 24 * 30         # 어르신·아이 기기: 30일 안 쓰면 끝남(쓸 때마다 연장)
+    session_abs_hours_device: int = 24 * 365         # 어르신·아이 기기: 계속 써도 끝나는 시간(보호자가 언제든 끊을 수 있음)
     session_idle_hours_demo: int = 12
     session_abs_hours_demo: int = 24
 
@@ -70,6 +70,7 @@ class Settings:
     # 데모
     demo_seed: bool = False
     demo_login: bool = False
+    demo_admin: bool = False                         # 데모 운영자 계정(공개 배포에서는 끈다 — 누구나 운영자 화면에 들어오게 됨)
     admin_login_id: str = ""
     admin_password: str = ""
 
@@ -125,8 +126,8 @@ def load_settings(env=None) -> Settings:
         cookie_secure=_b(e, "BM_COOKIE_SECURE", False),
         trust_proxy_headers=_b(e, "BM_TRUST_PROXY_HEADERS", False),
         allowed_origins=tuple(o.strip().rstrip("/") for o in (e.get("BM_ALLOWED_ORIGINS") or "").split(",") if o.strip()),
-        session_idle_hours_password=_i(e, "BM_SESSION_IDLE_HOURS", s.session_idle_hours_password),
-        session_abs_hours_password=_i(e, "BM_SESSION_ABS_HOURS", s.session_abs_hours_password),
+        session_hours_password=_i(e, "BM_SESSION_HOURS", s.session_hours_password),
+        session_hours_staff=_i(e, "BM_STAFF_SESSION_HOURS", s.session_hours_staff),
         session_idle_hours_device=_i(e, "BM_DEVICE_SESSION_IDLE_HOURS", s.session_idle_hours_device),
         session_abs_hours_device=_i(e, "BM_DEVICE_SESSION_ABS_HOURS", s.session_abs_hours_device),
         scrypt_n=_i(e, "BM_SCRYPT_N", s.scrypt_n),
@@ -137,6 +138,7 @@ def load_settings(env=None) -> Settings:
         invite_max_fail_global=_i(e, "BM_INVITE_MAX_FAIL_GLOBAL", s.invite_max_fail_global),
         demo_seed=demo_seed,
         demo_login=_b(e, "BM_DEMO_LOGIN", demo_seed),
+        demo_admin=_b(e, "BM_DEMO_ADMIN", False),
         admin_login_id=(e.get("BM_ADMIN_LOGIN_ID") or "").strip().lower(),
         admin_password=e.get("BM_ADMIN_PASSWORD") or "",
         poll_interval_ms=_i(e, "BM_POLL_INTERVAL_MS", s.poll_interval_ms),

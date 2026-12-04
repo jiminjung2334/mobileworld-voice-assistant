@@ -99,17 +99,17 @@ def test_help_request_needs_active_link(api):
     assert (r.status_code, err(r)) == (409, "no_guardian")
 
 
-def test_order_audience_follows_sharing(api):
-    """주문 이벤트는 먹을 사람·넣은 사람·결제 책임자, 그리고 '주문 내역 공유'를 켠 가족의 보호자에게만 간다."""
-    shared = api.family(seniors=1, share=["orders"])
-    private = api.family(seniors=1, share=[])
+def test_order_audience_is_the_linked_family(api):
+    """주문 이벤트는 먹을 사람·넣은 사람·결제 책임자와 연결된(active) 가족의 보호자에게만 간다."""
+    linked = api.family(seniors=1)
+    pending = api.family(seniors=1, accept=False)              # 어르신이 아직 연결을 받아들이지 않음
     rid = api.restaurant()
     mid = api.menu(rid, "들깨미역국 정식", 8500)
     stranger = api.general()
-    o1 = api.order(shared.seniors[0].user_id, rid, [(mid, 1)], payer=shared.seniors[0].user_id)
-    o2 = api.order(private.seniors[0].user_id, rid, [(mid, 1)], payer=private.seniors[0].user_id)
-    assert set(events.order_audience(api.conn, o1["id"])["user_ids"]) == {shared.seniors[0].user_id, shared.guardian.user_id}
-    assert events.order_audience(api.conn, o2["id"])["user_ids"] == [private.seniors[0].user_id]
-    assert [e["payload"]["order_id"] for e in api.events(shared.guardian, types=("order.created",))] == [o1["public_id"]]
-    assert api.events(private.guardian, types=("order.created",)) == []
+    o1 = api.order(linked.seniors[0].user_id, rid, [(mid, 1)], payer=linked.seniors[0].user_id)
+    o2 = api.order(pending.seniors[0].user_id, rid, [(mid, 1)], payer=pending.seniors[0].user_id)
+    assert set(events.order_audience(api.conn, o1["id"])["user_ids"]) == {linked.seniors[0].user_id, linked.guardian.user_id}
+    assert events.order_audience(api.conn, o2["id"])["user_ids"] == [pending.seniors[0].user_id]
+    assert [e["payload"]["order_id"] for e in api.events(linked.guardian, types=("order.created",))] == [o1["public_id"]]
+    assert api.events(pending.guardian, types=("order.created",)) == []
     assert api.events(stranger, types=("order.created",)) == []

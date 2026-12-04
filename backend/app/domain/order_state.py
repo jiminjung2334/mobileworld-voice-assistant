@@ -31,14 +31,14 @@ TRANSITIONS: dict[tuple[str, str], frozenset] = {k: frozenset(v) for k, v in {
     ("awaiting_payment", "canceled"): ("customer", "guardian", "admin", "system"),
     ("paid", "accepted"): ("merchant", "demo_auto", "admin"),                      # 음식점 접수(예상 조리 시간)
     ("paid", "store_rejected"): ("merchant", "admin"),                             # 음식점 거절 → 전액 환불
-    ("paid", "canceled"): ("customer", "guardian", "admin", "system"),             # 접수 전 취소 → 전액 환불
+    ("paid", "canceled"): ("customer", "guardian", "admin", "system"),             # 접수 전 취소 → 전액 환불. system = 음식점이 5분 안에 접수하지 않음(D22)
     ("accepted", "cooking"): ("merchant", "demo_auto", "admin"),
-    ("accepted", "canceled"): ("merchant", "admin"),                               # 접수 뒤에는 고객이 직접 취소할 수 없다
+    ("accepted", "canceled"): ("merchant", "admin"),                               # 접수 뒤에는 주문한 쪽이 '취소 요청'만 → 음식점·운영자가 승인(D16)
     ("cooking", "ready"): ("merchant", "demo_auto", "admin"),                      # 조리 완료
-    ("cooking", "canceled"): ("admin",),
+    ("cooking", "canceled"): ("merchant", "admin"),                                # 조리 시작 뒤에는 음식점·운영자만
     ("ready", "delivering"): ("delivery_adapter", "merchant", "demo_auto", "admin"),   # 배달 주문만
     ("ready", "picked_up"): ("merchant", "demo_auto", "admin"),                    # 포장 주문만
-    ("ready", "canceled"): ("admin", "system"),
+    ("ready", "canceled"): ("merchant", "admin", "system"),
     ("delivering", "delivered"): ("delivery_adapter", "merchant", "demo_auto", "admin"),
     ("delivering", "canceled"): ("admin", "system"),                               # 배달 사고 처리
 }.items()}
@@ -96,6 +96,14 @@ def next_statuses(frm: str, actor_type: str, fulfillment: str | None = None) -> 
 def customer_can_cancel(status: str) -> bool:
     """주문한 사람(또는 보호자)이 직접 취소할 수 있는 단계: 결제 전, 그리고 결제 후 음식점이 접수하기 전."""
     return status in ("awaiting_approval", "awaiting_payment", "paid")
+
+
+def cancel_mode(status: str) -> str:
+    """주문한 사람(또는 보호자)이 '취소'를 눌렀을 때 일어나는 일(D16).
+    direct = 바로 취소(결제했으면 전액 환불) / request = 취소 요청(음식점·운영자가 승인해야 취소) / none = 직접은 못 함."""
+    if customer_can_cancel(status):
+        return "direct"
+    return "request" if status == "accepted" else "none"
 
 
 def needs_refund(frm: str, to: str) -> bool:

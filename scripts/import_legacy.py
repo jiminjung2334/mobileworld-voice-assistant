@@ -78,11 +78,13 @@ def import_family_bundle(conn, st, *, guardian_user_id: int, parent_name: str, s
         if settings.get("guardianTitle"):
             conn.execute("UPDATE family_members SET guardian_title = ? WHERE id = ? AND guardian_title IS NULL", (settings["guardianTitle"], mid))
         addr = str(settings.get("address") or "").strip()
-        if addr and not conn.execute("SELECT 1 FROM addresses WHERE user_id = ? AND road_address = ?", (senior, addr)).fetchone():
+        if addr and not conn.execute("SELECT 1 FROM addresses WHERE user_id = ? AND detail = ?", (senior, addr)).fetchone():
+            # 옛 주소는 글자 한 줄이라 동을 모른다 → 구·동은 비워 두고 상세 주소에 그대로 넣는다(서비스 지역: 모름 = 준비 지역).
+            #  보호자가 새 화면에서 동을 골라 다시 저장해야 배달 주문이 된다.
             conn.execute(
-                """INSERT INTO addresses(user_id, label, road_address, service_area_id, is_default, is_demo, created_by_user_id, created_at, updated_at)
+                """INSERT INTO addresses(user_id, label, detail, service_area_id, is_default, is_demo, created_by_user_id, created_at, updated_at)
                    VALUES (?, '집', ?, ?, 1, ?, ?, ?, ?)""",
-                (senior, addr, seed.service_area_for(conn, addr), int(g["is_demo"]), guardian_user_id, now, now))
+                (senior, addr, seed.service_area_in_text(conn, addr), int(g["is_demo"]), guardian_user_id, now, now))
             out["address"] = 1
         # 선호·제한은 "보호자가 예전에 넣은 값"이라 출처를 import_legacy, 확인 상태를 unconfirmed 로 둔다
         for kind, key in (("allergy", "allergies"), ("health_condition", "healthConditions"), ("required_tag", "requiredTags"),
@@ -180,7 +182,7 @@ def run(st, *, v5_db: Path | None = None, family_json: Path | None = None, guard
         db.migrate(conn)
         before = counts(conn)
         with tx(conn):
-            seed.ensure_service_area(conn)
+            seed.ensure_service_areas(conn)
             seed.import_health_conditions(conn, st)
         report = {}
         if demo:

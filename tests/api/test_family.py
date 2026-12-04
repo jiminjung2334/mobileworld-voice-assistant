@@ -16,8 +16,6 @@ def test_one_guardian_registers_many_members(api):
     assert [m["status"] for m in fam["members"]] == ["invited"] * 4
     assert made[0]["guardian_title"] == "따님" and made[1]["guardian_title"] == "자녀분" and made[2]["guardian_title"] == "보호자"
     assert made[3]["child_age_band"] == "preschool" and made[0]["child_age_band"] is None
-    assert made[0]["sharing"] == {"orders": False, "health": False, "memory": False, "spending": False}   # 기본은 전부 꺼짐(PR-13)
-    assert all(v for v in made[2]["sharing"].values())                                                    # 아동은 보호자 관리
 
 
 def test_member_validation(api):
@@ -110,7 +108,7 @@ def test_what_members_see(api):
     assert senior["my_link"]["guardians"] == [{"display_name": fam.guardian.ok("GET", "/api/me")["user"]["display_name"]}]
     child = fam.children[0].ok("GET", "/api/family")
     link = child["my_link"]
-    assert link["sharing_editable"] is False and link["monitoring_notice"] is True      # "보호자가 볼 수 있어요" 표시용(아동 UX T-14)
+    assert link["can_unlink"] is False and link["monitoring_notice"] is True            # "보호자가 볼 수 있어요" 표시용(아동 UX T-14)
     me = fam.children[0].ok("GET", "/api/me")
     keys = _all_keys(child) | _all_keys(me)
     bad = [k for k in keys if any(w in k for w in ("payment", "card", "allerg", "phone", "address", "limit", "password"))]

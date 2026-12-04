@@ -104,7 +104,7 @@ def mark_read(conn, actor, event_id: int | None = None) -> int:
 
 
 def order_audience(conn, order_id: int) -> dict:
-    """주문 이벤트를 받을 사람: 먹을 사람, 주문을 넣은 사람, 결제 책임자, 주문 내역 공유를 켠 가족의 보호자 + 그 가게."""
+    """주문 이벤트를 받을 사람: 먹을 사람, 주문을 넣은 사람, 결제 책임자, 연결된(active) 가족의 보호자 + 그 가게."""
     o = conn.execute("SELECT user_id, placed_by_user_id, payer_user_id, restaurant_id, family_id FROM orders WHERE id = ?",
                      (order_id,)).fetchone()
     if not o:
@@ -112,7 +112,6 @@ def order_audience(conn, order_id: int) -> dict:
     ids = [o["user_id"], o["placed_by_user_id"], o["payer_user_id"]]
     rows = conn.execute(
         """SELECT g.user_id FROM family_members m
-           JOIN sharing_scopes s ON s.member_id = m.id AND s.scope = 'orders' AND s.enabled = 1
            JOIN family_members g ON g.family_id = m.family_id AND g.member_role = 'guardian' AND g.status = 'active'
            WHERE m.user_id = ? AND m.status = 'active'""", (o["user_id"],)).fetchall()
     ids += [r[0] for r in rows]

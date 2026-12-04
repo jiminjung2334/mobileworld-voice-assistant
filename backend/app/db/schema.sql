@@ -35,7 +35,7 @@ CREATE TABLE IF NOT EXISTS sessions (
   id              INTEGER PRIMARY KEY,
   token_hash      TEXT NOT NULL UNIQUE,            -- 쿠키 값의 SHA-256. 원문은 저장하지 않는다
   user_id         INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  kind            TEXT NOT NULL CHECK (kind IN ('password','device','demo')),  -- device = 초대 번호로 연결한 어르신·아동 기기
+  kind            TEXT NOT NULL CHECK (kind IN ('password','device','demo')),  -- device = 초대 번호로 연결한 어르신·아동 기기(30일, 쓸 때마다 연장 — D19)
   device_label    TEXT,                            -- 기기 구분용 짧은 글자(브라우저 종류). 개인 식별값 아님
   invite_id       INTEGER,                         -- 이 세션을 만든 초대 번호
   created_at      TEXT NOT NULL,
@@ -87,15 +87,8 @@ CREATE TABLE IF NOT EXISTS family_members (
 CREATE UNIQUE INDEX IF NOT EXISTS ux_family_members_one_link ON family_members(user_id) WHERE status <> 'unlinked';
 CREATE INDEX IF NOT EXISTS ix_family_members_family ON family_members(family_id, status);
 
--- 구성원이 보호자에게 무엇을 보여 줄지(구성원 본인이 정한다. 기본은 전부 꺼짐 — PR-13). 아동은 보호자 관리라 항상 켜짐.
-CREATE TABLE IF NOT EXISTS sharing_scopes (
-  member_id          INTEGER NOT NULL REFERENCES family_members(id) ON DELETE CASCADE,
-  scope              TEXT NOT NULL CHECK (scope IN ('orders','health','memory','spending')),
-  enabled            INTEGER NOT NULL CHECK (enabled IN (0,1)),
-  updated_at         TEXT NOT NULL,
-  updated_by_user_id INTEGER REFERENCES users(id),
-  PRIMARY KEY (member_id, scope)
-);
+-- (D27, CEO 결정) 주문 내역 등의 공유 범위를 끄고 켜는 기능은 만들지 않는다. 연결이 active 면 보호자가 구성원의 정보를 본다.
+--  본인 동의(consents.family_link), 연결 해제(status='unlinked'), 접근 기록(access_log)은 그대로 둔다.
 
 -- 초대 번호: 숫자 8자리, 15분, 1회용. 번호 원문은 저장하지 않는다(서버 비밀값으로 만든 HMAC 만).
 CREATE TABLE IF NOT EXISTS invites (
@@ -139,23 +132,25 @@ CREATE TABLE IF NOT EXISTS help_requests (
 );
 
 -- ============================================================ 3. 주소·서비스 지역
+-- 서비스 지역 = 허용 행정동 목록(D24). 주소는 "동 선택 + 상세 주소"로 받고, 좌표 계산(지오코딩)은 하지 않는다.
 CREATE TABLE IF NOT EXISTS service_areas (
-  id            INTEGER PRIMARY KEY,
-  code          TEXT NOT NULL UNIQUE,              -- 'anam'
-  name          TEXT NOT NULL,
-  keywords_json TEXT NOT NULL,                     -- 주소 글자에 이 중 하나가 들어 있으면 지역 안으로 본다(좌표 계산 아님)
-  note          TEXT,
-  active        INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0,1))
+  id       INTEGER PRIMARY KEY,
+  sigungu  TEXT NOT NULL,                          -- '성북구'
+  dong     TEXT NOT NULL,                          -- '안암동'
+  note     TEXT,
+  active   INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0,1)),
+  UNIQUE (sigungu, dong)
 );
 
 CREATE TABLE IF NOT EXISTS addresses (
   id                 INTEGER PRIMARY KEY,
   user_id            INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,  -- 이 주소로 받는 사람
   label              TEXT NOT NULL DEFAULT '집',
-  road_address       TEXT NOT NULL,
-  detail             TEXT,
+  sigungu            TEXT,                         -- 고른 구. NULL = 동을 고르지 않은 옛 자료
+  dong               TEXT,                         -- 고른 행정동
+  detail             TEXT NOT NULL,                -- 상세 주소(도로명·건물·동호수)
   entrance_note      TEXT,                         -- 문 앞 요청(자유 글자는 일반·보호자만)
-  service_area_id    INTEGER REFERENCES service_areas(id),  -- NULL = 서비스 지역 밖
+  service_area_id    INTEGER REFERENCES service_areas(id),  -- NULL = 서비스 준비 지역(아직 배달 안 됨)
   is_default         INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0,1)),
   is_demo            INTEGER NOT NULL DEFAULT 0 CHECK (is_demo IN (0,1)),
   created_by_user_id INTEGER REFERENCES users(id), -- 아동·어르신 주소는 보호자가 만든다
@@ -175,7 +170,8 @@ CREATE TABLE IF NOT EXISTS restaurants (
   approved_at         TEXT,
   approved_by_user_id INTEGER REFERENCES users(id),
   open_state          TEXT NOT NULL DEFAULT 'auto' CHECK (open_state IN ('auto','paused','closed_today')),
-  category            TEXT,                        -- 대표 종류(글자)
+  category            TEXT,                        -- 출처에 적힌 업종 그대로
+  service_category    TEXT,                        -- 밥마중 분류: 죽 / 한식·백반 / 국밥·탕 / 생선구이 / 도시락 / 국수·면 / 분식 / 기타
   description         TEXT,
   phone               TEXT,                        -- 가게 대표 번호(공개 정보일 때만)
   road_address        TEXT,
@@ -192,8 +188,10 @@ CREATE TABLE IF NOT EXISTS restaurants (
   -- 조사 출처(실제 음식점). 데모 음식점은 NULL
   source_url          TEXT,
   source_type         TEXT,
+  second_source_url   TEXT,                        -- 독립된 두 번째 출처(있을 때만)
   verified_date       TEXT,
-  verify_status       TEXT,                        -- '확인' / '부분확인' / '미확인'
+  verify_status       TEXT,                        -- '확인됨' / '부분확인' / '미확인'
+  area_flag           TEXT,                        -- 조사자가 주소만 보고 붙인 '중심'/'가장자리'(서비스 지역 판정과는 별개)
   source_notes        TEXT,
   created_at          TEXT NOT NULL,
   updated_at          TEXT NOT NULL,
@@ -248,8 +246,10 @@ CREATE TABLE IF NOT EXISTS menus (
   image_path       TEXT,
   image_is_example INTEGER NOT NULL DEFAULT 0 CHECK (image_is_example IN (0,1)),
   source_url       TEXT,
+  source_type      TEXT,
   verified_date    TEXT,
   verify_status    TEXT,
+  price_note       TEXT,                           -- 조사 가격의 성격("매장별로 다를 수 있음", "갱신일 미상" 등)
   source_notes     TEXT,
   sort_order       INTEGER NOT NULL DEFAULT 0,
   created_at       TEXT NOT NULL,
@@ -449,6 +449,13 @@ CREATE TABLE IF NOT EXISTS orders (
   canceled_by_user_id INTEGER REFERENCES users(id),
   canceled_at         TEXT,
   refund_pending      INTEGER NOT NULL DEFAULT 0 CHECK (refund_pending IN (0,1)),
+  -- 접수 뒤에는 주문한 쪽이 바로 취소하지 못하고 '취소 요청'을 보낸다(D16). 음식점 또는 운영자가 승인·거절한다.
+  cancel_request_status      TEXT CHECK (cancel_request_status IN ('pending','approved','rejected')),
+  cancel_requested_at        TEXT,
+  cancel_requested_by_user_id INTEGER REFERENCES users(id),
+  cancel_request_reason      TEXT,
+  cancel_request_resolved_at TEXT,
+  cancel_request_resolved_by_user_id INTEGER REFERENCES users(id),
   acknowledged_at     TEXT,                        -- 받는 사람의 "확인했어요"
   reorder_of_order_id INTEGER REFERENCES orders(id),
   legacy_ref          TEXT UNIQUE,                 -- 옛 데이터 가져오기 열쇠('v5:<id>')
@@ -506,7 +513,8 @@ CREATE TABLE IF NOT EXISTS order_failures (
 -- 아래 표는 docs/04_payment_design.md 6절을 반영했다. 모의 PG 의 "PG 쪽 장부"(mock_pg_*)는 payment-engineer 가
 -- 자기 마이그레이션(200번대)으로 추가한다.
 
--- 보호자가 구성원별로 정하는 결제 조건(원문 8.1). 줄이 없을 때의 기본 동작은 app.services.limits 가 정한다.
+-- 보호자가 구성원별로 정하는 결제 조건(원문 8.1). 가족 구성원(어르신·아동)에게만 적용된다 — 일반 사용자는 본인이 결제하고 가족 한도가 없다(D21).
+-- 결제 일시 중지·주문 가능 시간 밖·허용 범위 밖은 승인 요청 없이 차단하고, 금액 한도 초과만 over_limit_action 을 따른다(D17).
 CREATE TABLE IF NOT EXISTS spending_limits (
   member_user_id             INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
   family_id                  INTEGER NOT NULL REFERENCES families(id) ON DELETE CASCADE,
@@ -517,7 +525,7 @@ CREATE TABLE IF NOT EXISTS spending_limits (
   approval_threshold         INTEGER CHECK (approval_threshold >= 0),  -- 이 금액 이상이면 보호자 승인
   always_require_approval    INTEGER NOT NULL DEFAULT 0 CHECK (always_require_approval IN (0,1)),  -- 미취학은 서버가 항상 1 로 본다
   auto_approve_within_limits INTEGER NOT NULL DEFAULT 0 CHECK (auto_approve_within_limits IN (0,1)),  -- 저학년 "조건 안 자동 승인"(기본 꺼짐)
-  over_limit_action          TEXT NOT NULL DEFAULT 'block' CHECK (over_limit_action IN ('block','request_approval')),
+  over_limit_action          TEXT NOT NULL DEFAULT 'request_approval' CHECK (over_limit_action IN ('block','request_approval')),  -- D17: 기본은 승인 요청
   allowed_hours_json         TEXT,                 -- NULL = 언제나. [{"days":[0,1,2,3,4],"start":"11:00","end":"20:00"}] (KST, 0=월)
   restaurants_mode           TEXT NOT NULL DEFAULT 'all' CHECK (restaurants_mode IN ('all','allowlist')),
   menus_mode                 TEXT NOT NULL DEFAULT 'all' CHECK (menus_mode IN ('all','allowlist')),
@@ -842,6 +850,14 @@ CREATE TABLE IF NOT EXISTS error_log (
   error_type TEXT,
   message    TEXT,
   created_at TEXT NOT NULL
+);
+
+-- 운영 설정(운영자가 바꾸는 값). 줄이 없으면 app.core.runtime_settings 의 기본값을 쓴다.
+CREATE TABLE IF NOT EXISTS app_settings (
+  key                TEXT PRIMARY KEY,           -- candidate_public, merchant_accept_timeout_min, approval_ttl_min, payment_ttl_min …
+  value_json         TEXT NOT NULL,
+  updated_at         TEXT NOT NULL,
+  updated_by_user_id INTEGER REFERENCES users(id)
 );
 
 -- ============================================================ 11. 이벤트·알림 (D05 폴링)

@@ -2,8 +2,9 @@
 
 흐름
   보호자 가입(가족 자동 생성) → 구성원 추가(어르신·아동 프로필, 계정은 managed) → 초대 번호 발급(8자리·15분·1회)
-  → 구성원 기기에서 번호 입력(기기 세션) → 어르신: 본인이 연결을 받아들이고 공유 범위를 고름(pending_consent → active)
+  → 구성원 기기에서 번호 입력(기기 세션) → 어르신: 본인이 연결을 받아들임(pending_consent → active)
                                           아동: 보호자가 관리하므로 바로 active
+  → 연결되면 보호자가 구성원의 주문 내역을 본다(항목별 공유 끄기는 없다 — D27).
   → 어르신은 언제든 연결을 끊을 수 있고(PR-14), 그 순간 보호자의 접근이 막힌다.
 """
 from __future__ import annotations
@@ -67,7 +68,7 @@ def member_view(conn, m) -> dict:
     return {"id": m["id"], "user_id": m["user_id"], "member_role": m["member_role"], "display_name": u["display_name"],
             "relation_label": m["relation_label"], "guardian_title": m["guardian_title"], "child_age_band": u["child_age_band"],
             "status": m["status"], "device_count": devices, "invite": {"expires_at": inv["expires_at"]} if inv else None,
-            "sharing": access.scopes_of(conn, m["id"]), "is_demo": bool(u["is_demo"]), "created_at": m["created_at"]}
+            "is_demo": bool(u["is_demo"]), "created_at": m["created_at"]}
 
 
 def family_view(conn, actor: Actor) -> dict:
@@ -92,9 +93,8 @@ def link_view(conn, m) -> dict:
     return {"id": m["id"], "status": m["status"], "member_role": m["member_role"], "guardian_title": m["guardian_title"],
             "guardians": [{"display_name": g["display_name"]} for g in gs],
             "needs_consent": m["status"] == "pending_consent",
-            "sharing": access.scopes_of(conn, m["id"]),
-            "sharing_editable": m["member_role"] != "child",     # 아동은 보호자가 관리(항상 켜짐)
-            "monitoring_notice": m["status"] == "active" and any(access.scopes_of(conn, m["id"]).values())}
+            "can_unlink": m["member_role"] != "child",           # 아동은 보호자가 관리(끊을 수 없다)
+            "monitoring_notice": m["status"] == "active"}        # 연결되면 보호자가 주문 내역을 본다 → 화면에 알린다
 
 
 # ------------------------------------------------------------------ 구성원 관리(보호자)
@@ -185,11 +185,10 @@ def update_member(conn, actor: Actor, member_id: int, body: dict) -> dict:
 
 
 def _end_link(conn, m, by_user_id: int, reason: str) -> None:
-    """연결을 끝낸다: 상태 unlinked, 공유 범위 삭제, 열린 초대 번호 무효, 동의 철회 기록."""
+    """연결을 끝낸다: 상태 unlinked, 열린 초대 번호 무효, 동의 철회 기록."""
     now = clock.now_iso()
     conn.execute("UPDATE family_members SET status = 'unlinked', unlinked_at = ?, unlinked_by_user_id = ?, updated_at = ? WHERE id = ?",
                  (now, by_user_id, now, m["id"]))
-    conn.execute("DELETE FROM sharing_scopes WHERE member_id = ?", (m["id"],))
     conn.execute("UPDATE invites SET revoked_at = ? WHERE member_id = ? AND used_at IS NULL AND revoked_at IS NULL", (now, m["id"]))
     conn.execute("UPDATE consents SET withdrawn_at = ? WHERE kind = 'family_link' AND related_id = ? AND withdrawn_at IS NULL", (now, m["id"]))
     audit.audit(conn, "family.link.end", actor_user_id=by_user_id, target_type="family_member", target_id=m["id"], detail={"reason": reason})
@@ -280,7 +279,7 @@ def redeem_invite(conn, st: Settings, code: str, *, ip_key: str, user_agent: str
     return token, max_age, m["user_id"], m
 
 
-# ------------------------------------------------------------------ 연결 동의·해제·공유 범위(구성원 본인)
+# ------------------------------------------------------------------ 연결 동의·해제(구성원 본인)
 def my_link_or_404(conn, actor: Actor, link_id: int):
     m = conn.execute("SELECT * FROM family_members WHERE id = ? AND user_id = ? AND member_role <> 'guardian' AND status <> 'unlinked'",
                      (link_id, actor.user_id)).fetchone()
@@ -298,22 +297,19 @@ def _guardian_ids(conn, family_id: int) -> list[int]:
     return [r[0] for r in conn.execute("SELECT user_id FROM family_members WHERE family_id = ? AND member_role = 'guardian' AND status = 'active'", (family_id,))]
 
 
-def accept_link(conn, st: Settings, actor: Actor, link_id: int, share: dict | None) -> dict:
-    """어르신이 가족 연결을 받아들인다. 공유 범위는 여기서 고른 것만 켜진다(안 고르면 전부 꺼짐)."""
+def accept_link(conn, st: Settings, actor: Actor, link_id: int) -> dict:
+    """어르신이 가족 연결을 받아들인다(PR-12). 이때부터 보호자가 주문 내역 등을 본다 — 화면이 받아들이기 전에 그 사실을 알린다."""
     with tx(conn):
         m = my_link_or_404(conn, actor, link_id)
         if m["member_role"] == "child":
             raise errors.forbidden("child_cannot_change", "보호자가 관리하는 설정이에요")
-        if m["status"] not in ("pending_consent", "active"):
+        if m["status"] != "pending_consent":
             raise errors.conflict("link_not_pending", "받아들일 연결 요청이 없어요")
         now = clock.now_iso()
-        if m["status"] == "pending_consent":
-            conn.execute("UPDATE family_members SET status = 'active', consented_at = ?, updated_at = ? WHERE id = ?", (now, now, link_id))
-            conn.execute("INSERT INTO consents(user_id, kind, version, granted, given_by_user_id, related_id, created_at) VALUES (?,?,?,1,?,?,?)",
-                         (actor.user_id, "family_link", st.privacy_version, actor.user_id, link_id, now))
-        scopes = access.set_scopes(conn, link_id, {s: bool((share or {}).get(s)) for s in access.SCOPES}, actor.user_id)
-        audit.audit(conn, "family.link.accept", actor_user_id=actor.user_id, target_type="family_member", target_id=link_id,
-                    detail={"scopes_on": sorted(k for k, v in scopes.items() if v)})
+        conn.execute("UPDATE family_members SET status = 'active', consented_at = ?, updated_at = ? WHERE id = ?", (now, now, link_id))
+        conn.execute("INSERT INTO consents(user_id, kind, version, granted, given_by_user_id, related_id, created_at) VALUES (?,?,?,1,?,?,?)",
+                     (actor.user_id, "family_link", st.privacy_version, actor.user_id, link_id, now))
+        audit.audit(conn, "family.link.accept", actor_user_id=actor.user_id, target_type="family_member", target_id=link_id)
         events.emit(conn, "family.link_accepted", user_ids=_guardian_ids(conn, m["family_id"]), payload={"member_id": link_id},
                     notify=True, title="가족 연결이 됐어요", body=f"{actor.display_name}님이 가족 연결을 받아들였어요")
         return link_view(conn, conn.execute("SELECT * FROM family_members WHERE id = ?", (link_id,)).fetchone())
@@ -328,20 +324,6 @@ def end_link_by_member(conn, actor: Actor, link_id: int, *, declined: bool) -> N
         _end_link(conn, m, actor.user_id, "declined" if declined else "unlinked_by_member")
         events.emit(conn, "family.link_ended", user_ids=_guardian_ids(conn, m["family_id"]), payload={"member_id": link_id},
                     notify=True, title="가족 연결이 끊겼어요", body=f"{actor.display_name}님이 가족 연결을 끊었어요")
-
-
-def set_sharing(conn, actor: Actor, link_id: int, share: dict) -> dict:
-    with tx(conn):
-        m = my_link_or_404(conn, actor, link_id)
-        if m["member_role"] == "child":
-            raise errors.forbidden("child_cannot_change", "보호자가 관리하는 설정이에요")
-        if m["status"] != "active":
-            raise errors.conflict("link_not_active", "가족 연결을 먼저 받아들여 주세요")
-        scopes = access.set_scopes(conn, link_id, {k: bool(v) for k, v in share.items() if v is not None}, actor.user_id)
-        audit.audit(conn, "family.sharing.update", actor_user_id=actor.user_id, target_type="family_member", target_id=link_id,
-                    detail={"scopes_on": sorted(k for k, v in scopes.items() if v)})
-        events.emit(conn, "family.sharing_changed", user_ids=_guardian_ids(conn, m["family_id"]), payload={"member_id": link_id, "sharing": scopes})
-        return scopes
 
 
 # ------------------------------------------------------------------ 구성원 기기(보호자)

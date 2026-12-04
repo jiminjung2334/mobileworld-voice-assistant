@@ -75,7 +75,8 @@ def create_session(conn, st: Settings, user_id: int, kind: str, *, user_agent: s
     """세션을 만들고 (쿠키에 넣을 토큰, 세션 id, 만료 시각들)을 돌려준다. 토큰 원문은 저장하지 않는다."""
     token = security.new_token()
     now = clock.now()
-    idle_h, abs_h = session_hours(st, kind)
+    role = conn.execute("SELECT role FROM users WHERE id = ?", (user_id,)).fetchone()["role"]
+    idle_h, abs_h = session_hours(st, kind, role)
     expires = clock.iso(now + timedelta(hours=abs_h))
     idle = min(clock.iso(now + timedelta(hours=idle_h)), expires)
     cur = conn.execute(
@@ -211,16 +212,19 @@ def me(conn, st: Settings, actor: Actor) -> dict:
 
 
 def demo_personas(conn) -> list[dict]:
-    rows = conn.execute("SELECT id, role, display_name, child_age_band FROM users WHERE is_demo = 1 AND status = 'active' AND role <> 'admin' ORDER BY id").fetchall()
+    rows = conn.execute("SELECT id, role, display_name, child_age_band FROM users WHERE is_demo = 1 AND status = 'active' ORDER BY id").fetchall()
     return [{"user_id": r["id"], "role": r["role"], "display_name": r["display_name"], "child_age_band": r["child_age_band"],
              "home_path": HOME_PATHS[r["role"]]} for r in rows]
 
 
 def demo_login(conn, st: Settings, user_id: int) -> int:
-    """데모 계정(is_demo=1, 운영자 제외)으로 바로 들어가기. BM_DEMO_LOGIN 이 켜져 있을 때만."""
+    """데모 계정(is_demo=1)으로 바로 들어가기. BM_DEMO_LOGIN 이 켜져 있을 때만.
+    데모 운영자 계정은 BM_DEMO_ADMIN=1 일 때만 시드된다(진짜 운영자 계정은 is_demo=0 이라 이 길로 들어올 수 없다)."""
     if not st.demo_login:
         raise errors.not_found()
-    u = conn.execute("SELECT * FROM users WHERE id = ? AND is_demo = 1 AND status = 'active' AND role <> 'admin'", (user_id,)).fetchone()
+    u = conn.execute("SELECT * FROM users WHERE id = ? AND is_demo = 1 AND status = 'active'", (user_id,)).fetchone()
+    if u and u["role"] == "admin" and not st.demo_admin:
+        u = None
     if not u:
         raise errors.not_found("데모 계정을 찾을 수 없어요")
     return u["id"]

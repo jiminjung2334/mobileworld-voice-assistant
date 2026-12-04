@@ -1,4 +1,4 @@
-"""가족 API: 구성원 관리(보호자), 초대 번호, 연결 동의·해제·공유 범위(구성원 본인). 소유: backend-engineer."""
+"""가족 API: 구성원 관리(보호자), 초대 번호, 연결 동의·해제(구성원 본인). 소유: backend-engineer."""
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Request
@@ -31,17 +31,6 @@ class MemberPatch(_Body):
     relation_label: str | None = None
     guardian_title: str | None = None
     child_age_band: str | None = None
-
-
-class ShareIn(_Body):
-    orders: bool | None = None
-    health: bool | None = None
-    memory: bool | None = None
-    spending: bool | None = None
-
-
-class AcceptIn(_Body):
-    share: ShareIn | None = None
 
 
 @router.get("/family")
@@ -97,9 +86,8 @@ def my_links(conn=Depends(deps.get_db), actor: Actor = Depends(member)):
 
 
 @router.post("/me/family-links/{link_id}/accept")
-def accept(link_id: int, body: AcceptIn, request: Request, conn=Depends(deps.get_db), actor: Actor = Depends(member)):
-    share = body.share.model_dump() if body.share else None
-    return {"link": family.accept_link(conn, request.app.state.settings, actor, link_id, share)}
+def accept(link_id: int, request: Request, conn=Depends(deps.get_db), actor: Actor = Depends(member)):
+    return {"link": family.accept_link(conn, request.app.state.settings, actor, link_id)}
 
 
 @router.post("/me/family-links/{link_id}/decline")
@@ -112,14 +100,3 @@ def decline(link_id: int, conn=Depends(deps.get_db), actor: Actor = Depends(memb
 def unlink(link_id: int, conn=Depends(deps.get_db), actor: Actor = Depends(member)):
     family.end_link_by_member(conn, actor, link_id, declined=False)
     return {"ok": True}
-
-
-@router.get("/me/family-links/{link_id}/sharing")
-def get_sharing(link_id: int, conn=Depends(deps.get_db), actor: Actor = Depends(member)):
-    m = family.my_link_or_404(conn, actor, link_id)
-    return {"sharing": family.access.scopes_of(conn, m["id"]), "editable": m["member_role"] != "child"}
-
-
-@router.put("/me/family-links/{link_id}/sharing")
-def put_sharing(link_id: int, body: ShareIn, conn=Depends(deps.get_db), actor: Actor = Depends(member)):
-    return {"sharing": family.set_sharing(conn, actor, link_id, body.model_dump(exclude_unset=True))}

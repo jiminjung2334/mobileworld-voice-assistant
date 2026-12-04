@@ -94,56 +94,53 @@ def test_guessing_is_rate_limited_for_whole_service(api, settings):
 
 
 def test_senior_must_accept_before_guardian_sees_anything(api, db):
-    """PR-12: 가족 연결은 어르신 본인이 받아들인 뒤에만 켜진다. PR-13: 공유 범위 기본값은 전부 꺼짐."""
+    """PR-12: 가족 연결은 어르신 본인이 받아들인 뒤에만 켜진다."""
     fam = api.family(seniors=1, accept=False)
     g, s = fam.guardian, fam.seniors[0]
     actor = _actor(api, g)
-    for scope in access.SCOPES:
-        assert access.can_view(api.conn, actor, s.user_id, scope) is False
+    assert access.can_view(api.conn, actor, s.user_id) is False
     with pytest.raises(Exception) as e:
         access.require_view(api.conn, actor, s.user_id, "orders")
     assert e.value.code == "link_not_active" and e.value.status == 403
-    assert s.ok("GET", "/api/me/family-links")["links"][0]["needs_consent"] is True
+    link = s.ok("GET", "/api/me/family-links")["links"][0]
+    assert link["needs_consent"] is True and link["monitoring_notice"] is False
 
-    link = s.ok("POST", f"/api/me/family-links/{s.member_id}/accept", json={})["link"]      # 아무것도 고르지 않고 받아들임
-    assert link["status"] == "active" and not any(link["sharing"].values()) and link["monitoring_notice"] is False
-    assert access.can_view(api.conn, actor, s.user_id, "orders") is False
-    with pytest.raises(Exception) as e:
-        access.require_view(api.conn, actor, s.user_id, "orders")
-    assert e.value.code == "sharing_off"
+    link = s.ok("POST", f"/api/me/family-links/{s.member_id}/accept")["link"]
+    assert link["status"] == "active" and link["monitoring_notice"] is True     # "보호자가 볼 수 있어요" 표시용
+    assert access.can_view(api.conn, actor, s.user_id) is True
     c = db.execute("SELECT * FROM consents WHERE kind = 'family_link'").fetchone()
     assert (c["user_id"], c["given_by_user_id"], c["granted"], c["withdrawn_at"]) == (s.user_id, s.user_id, 1, None)
     assert len(api.events(g, types=("family.link_accepted",))) == 1
+    assert s.post(f"/api/me/family-links/{s.member_id}/accept").status_code == 409       # 두 번 받아들일 수는 없다
 
 
-def test_sharing_scopes_are_chosen_by_the_member(api, db):
-    fam = api.family(seniors=1, share=["orders"])
+def test_guardian_views_linked_member_and_it_is_logged(api, db):
+    """D27(CEO 결정): 항목별 공유 끄기는 없다. 연결되면 보호자가 보고, 본 일은 접근 기록에 남는다(PR-35)."""
+    fam = api.family(seniors=1)
     g, s = fam.guardian, fam.seniors[0]
     actor = _actor(api, g)
-    assert access.can_view(api.conn, actor, s.user_id, "orders") is True
-    assert access.can_view(api.conn, actor, s.user_id, "health") is False
-    sharing = s.ok("PUT", f"/api/me/family-links/{s.member_id}/sharing", json={"health": True, "orders": False})["sharing"]
-    assert sharing == {"orders": False, "health": True, "memory": False, "spending": False}
-    assert s.ok("GET", f"/api/me/family-links/{s.member_id}/sharing") == {"sharing": sharing, "editable": True}
-    assert access.can_view(api.conn, actor, s.user_id, "orders") is False and access.can_view(api.conn, actor, s.user_id, "health") is True
-    assert s.put(f"/api/me/family-links/{s.member_id}/sharing", json={"location": True}).status_code == 400
-    # 보호자는 남의 공유 범위를 바꿀 수 없다
-    assert g.put(f"/api/me/family-links/{s.member_id}/sharing", json={"orders": True}).status_code == 403
-    # 보호자가 본 일은 접근 기록에 남고, 범위가 꺼진 항목은 남지 않는다(PR-35)
-    access.require_view(api.conn, actor, s.user_id, "health", resource="profile.health")
+    access.require_view(api.conn, actor, s.user_id, "orders", resource="orders.list")
+    access.require_view(api.conn, actor, actor.user_id, "orders")                     # 자기 것을 볼 때는 남기지 않는다
     row = db.execute("SELECT * FROM access_log").fetchone()
-    assert (row["actor_user_id"], row["subject_user_id"], row["scope"], row["action"], row["resource"]) == (g.user_id, s.user_id, "health", "view", "profile.health")
+    assert (row["actor_user_id"], row["subject_user_id"], row["scope"], row["action"], row["resource"]) == (g.user_id, s.user_id, "orders", "view", "orders.list")
     assert db.execute("SELECT count(*) FROM access_log").fetchone()[0] == 1
+    assert access.resolve_subject(api.conn, actor, None, "orders") == g.user_id
+    assert access.resolve_subject(api.conn, actor, s.user_id, "orders") == s.user_id
+    # 공유 범위 API 는 없다
+    assert s.get(f"/api/me/family-links/{s.member_id}/sharing").status_code == 404
+    assert s.put(f"/api/me/family-links/{s.member_id}/sharing", json={"orders": False}).status_code == 404
+    assert "sharing" not in g.ok("GET", "/api/family")["members"][0]
+    assert db.execute("SELECT count(*) FROM sqlite_master WHERE name = 'sharing_scopes'").fetchone()[0] == 0
 
 
 def test_senior_can_unlink_anytime_and_access_stops_at_once(api, db):
     """PR-14."""
-    fam = api.family(seniors=1, share=["orders", "health", "memory", "spending"])
+    fam = api.family(seniors=1)
     g, s = fam.guardian, fam.seniors[0]
     actor = _actor(api, g)
-    assert access.can_view(api.conn, actor, s.user_id, "orders")
+    assert access.can_view(api.conn, actor, s.user_id)
     assert s.post(f"/api/me/family-links/{s.member_id}/unlink").json() == {"ok": True}
-    assert not any(access.can_view(api.conn, actor, s.user_id, sc) for sc in access.SCOPES)
+    assert access.can_view(api.conn, actor, s.user_id) is False
     with pytest.raises(Exception) as e:
         access.require_view(api.conn, actor, s.user_id, "orders")
     assert e.value.status == 404
@@ -151,7 +148,6 @@ def test_senior_can_unlink_anytime_and_access_stops_at_once(api, db):
     assert g.post(f"/api/family/members/{s.member_id}/invite").status_code == 404
     assert s.get("/api/me").status_code == 200 and s.ok("GET", "/api/me")["family"] is None     # 본인 계정은 그대로
     assert db.execute("SELECT withdrawn_at FROM consents WHERE kind = 'family_link'").fetchone()[0] is not None
-    assert db.execute("SELECT count(*) FROM sharing_scopes").fetchone()[0] == 0
     assert len(api.events(g, types=("family.link_ended",))) == 1
 
 
@@ -160,7 +156,7 @@ def test_senior_can_decline(api):
     s = fam.seniors[0]
     assert s.post(f"/api/me/family-links/{s.member_id}/decline").status_code == 200
     assert fam.guardian.ok("GET", "/api/family")["members"] == []
-    assert s.post(f"/api/me/family-links/{s.member_id}/accept", json={}).status_code == 404
+    assert s.post(f"/api/me/family-links/{s.member_id}/accept").status_code == 404
 
 
 def test_child_is_linked_at_once_and_cannot_change_it(api):
@@ -168,13 +164,12 @@ def test_child_is_linked_at_once_and_cannot_change_it(api):
     g, k = fam.guardian, fam.children[0]
     me = k.ok("GET", "/api/me")
     assert (me["user"]["role"], me["user"]["child_age_band"], me["family"]["link_status"]) == ("child", "preschool", "active")
-    assert access.can_view(api.conn, _actor(api, g), k.user_id, "orders") is True
-    for path, body in ((f"/api/me/family-links/{k.member_id}/unlink", None), (f"/api/me/family-links/{k.member_id}/decline", None),
-                       (f"/api/me/family-links/{k.member_id}/accept", {})):
-        r = k.post(path, json=body)
+    assert access.can_view(api.conn, _actor(api, g), k.user_id) is True
+    for path in (f"/api/me/family-links/{k.member_id}/unlink", f"/api/me/family-links/{k.member_id}/decline",
+                 f"/api/me/family-links/{k.member_id}/accept"):
+        r = k.post(path)
         assert (r.status_code, err(r)) == (403, "child_cannot_change"), path
-    r = k.put(f"/api/me/family-links/{k.member_id}/sharing", json={"orders": False})
-    assert (r.status_code, err(r)) == (403, "child_cannot_change")
+    assert k.ok("GET", "/api/me/family-links")["links"][0]["can_unlink"] is False
 
 
 def test_second_device_needs_a_new_code(api):

@@ -91,7 +91,7 @@ def test_changed_applied_migration_warns(tmp_path, caplog):
 
 def test_real_schema_has_every_domain_table(db):
     tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
-    for t in ("users", "sessions", "families", "family_members", "invites", "sharing_scopes", "addresses", "service_areas",
+    for t in ("users", "sessions", "families", "family_members", "invites", "app_settings", "addresses", "service_areas",
               "restaurants", "menus", "menu_option_groups", "menu_options", "carts", "cart_items", "orders", "order_items",
               "order_status_history", "payments", "refunds", "limit_reservations", "spending_limits", "approval_requests",
               "coupons", "reviews", "favorites", "inquiries", "events", "profile_items", "consents", "access_log", "audit_log",
@@ -170,6 +170,22 @@ def test_jobs_registry_runs_registered_job(db):
     assert "test.job" in jobs.names()
     jobs.run_once("test.job", db)
     assert ran == [1]
+
+
+def test_runtime_settings_defaults_follow_decisions(db):
+    from app.core import runtime_settings as rs
+    assert rs.all_(db) == {"candidate_public": True, "merchant_accept_timeout_min": 5, "approval_ttl_min": 15, "payment_ttl_min": 15,
+                           "week_start": 0, "cancel_after_accept": "request", "refund_restores_order_day": True}
+    with tx(db):
+        rs.set_(db, "merchant_accept_timeout_min", 3, None)
+        rs.set_(db, "candidate_public", False, None)
+    assert (rs.get(db, "merchant_accept_timeout_min"), rs.get(db, "candidate_public"), rs.get(db, "approval_ttl_min")) == (3, False, 15)
+    for key, bad in (("merchant_accept_timeout_min", 0), ("merchant_accept_timeout_min", "5"), ("candidate_public", 1),
+                     ("cancel_after_accept", "always"), ("no_such_setting", 1)):
+        with pytest.raises(ApiError) as e:
+            rs.set_(db, key, bad, None)
+        assert e.value.code == "invalid_setting"
+    assert "DEFAULT 'request_approval'" in db.execute("SELECT sql FROM sqlite_master WHERE name = 'spending_limits'").fetchone()[0]   # D17
 
 
 def test_money_is_computed_by_server_rules():

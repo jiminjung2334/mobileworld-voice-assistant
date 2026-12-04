@@ -13,7 +13,7 @@
 
 자주 쓰는 것
   g = api.guardian()                       # 새 보호자로 가입·로그인한 클라이언트 (g.user_id, g.get/post…)
-  fam = api.family(seniors=1, children=["lower_elementary", "preschool"], share=["orders"])
+  fam = api.family(seniors=1, children=["lower_elementary", "preschool"])       # accept=False 면 어르신이 아직 연결을 받아들이지 않은 상태
   fam.guardian / fam.seniors[0] / fam.children[0]      # 각각 로그인된 클라이언트(.user_id, .member_id)
   m = api.merchant()                       # 음식점 계정 + 주문 가능한 데모 가게 (m.restaurant_id)
   a = api.admin()
@@ -38,7 +38,7 @@ from fastapi.testclient import TestClient
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "backend"))
 
-from app.core import access, clock as app_clock, config, db as app_db, security  # noqa: E402
+from app.core import access, clock as app_clock, config, db as app_db, runtime_settings, security  # noqa: E402
 from app.core.db import tx  # noqa: E402
 from app.domain import money  # noqa: E402
 from app.main import create_app  # noqa: E402
@@ -200,9 +200,9 @@ class Api:
 
     # ---------------------------------------------------------- 가족
     def add_member(self, guardian: Client, role: str = "senior", *, name: str | None = None, band: str | None = None,
-                   link: bool = True, accept: bool = True, share=()) -> Client:
+                   link: bool = True, accept: bool = True) -> Client:
         """보호자가 구성원을 만들고(실제 API), 초대 번호로 기기를 연결하고, 어르신이면 연결을 받아들인다.
-        link=False 면 프로필만 만든다(로그인 안 된 클라이언트가 돌아온다). share 는 켤 공유 범위 이름들."""
+        link=False 면 프로필만 만든다(로그인 안 된 클라이언트가 돌아온다). accept=False 면 어르신 동의 전(pending_consent)."""
         body = {"member_role": role, "display_name": name or ("어르신" if role == "senior" else "아이") + str(next(_seq))}
         if role == "child":
             body.update(child_age_band=band or "lower_elementary", guardian_consent=True)
@@ -214,16 +214,16 @@ class Api:
         code = guardian.ok("POST", f"/api/family/members/{m['id']}/invite", 201)["invite"]["code"]
         c.ok("POST", "/api/auth/invite/redeem", json={"code": code})
         if role == "senior" and accept:
-            c.ok("POST", f"/api/me/family-links/{m['id']}/accept", json={"share": {s: True for s in share}})
+            c.ok("POST", f"/api/me/family-links/{m['id']}/accept")
         return c
 
-    def family(self, seniors: int = 1, children=(), share=("orders",), accept: bool = True) -> Family:
-        """보호자 1명 + 어르신 N명 + 아이들(연령대 목록). 어르신은 share 에 적은 범위를 켠 채 연결된다(기본: 주문 내역만)."""
+    def family(self, seniors: int = 1, children=(), accept: bool = True) -> Family:
+        """보호자 1명 + 어르신 N명 + 아이들(연령대 목록). 연결이 끝난(active) 가족이다 — 보호자가 구성원의 주문 내역을 본다(D27)."""
         f = Family()
         f.guardian = self.guardian()
         f.family_id = f.guardian.ok("GET", "/api/family")["family"]["id"]
         for _ in range(seniors):
-            f.seniors.append(self.add_member(f.guardian, "senior", accept=accept, share=share))
+            f.seniors.append(self.add_member(f.guardian, "senior", accept=accept))
         for band in children:
             f.children.append(self.add_member(f.guardian, "child", band=band))
         return f
@@ -237,7 +237,7 @@ class Api:
             approved = status in ("partner", "demo")
         cols = {"name": name or f"테스트 가게 {next(_seq)}", "status": status, "admin_approved": int(approved),
                 "delivery_available": 1, "takeout_available": 1, "delivery_fee": delivery_fee, "min_order_amount": min_order_amount,
-                "service_area_id": self.conn.execute("SELECT id FROM service_areas WHERE code = 'anam'").fetchone()[0],
+                "service_area_id": self.conn.execute("SELECT id FROM service_areas WHERE dong = '안암동'").fetchone()[0],
                 "created_at": now, "updated_at": now}
         cols.update(fields)
         with tx(self.conn):
@@ -266,14 +266,20 @@ class Api:
         return mid
 
     def address(self, user_id: int, *, in_area: bool = True, created_by: int | None = None, default: bool = True) -> int:
+        """주소 한 줄. in_area=True 면 서비스 지역(성북구 안암동), False 면 서비스 준비 지역(목록 밖의 동)."""
         now = app_clock.now_iso()
-        area = self.conn.execute("SELECT id FROM service_areas WHERE code = 'anam'").fetchone()[0]
+        area = self.conn.execute("SELECT id FROM service_areas WHERE dong = '안암동'").fetchone()[0]
+        sigungu, dong = ("성북구", "안암동") if in_area else ("해운대구", "우동")
         with tx(self.conn):
             return self.conn.execute(
-                """INSERT INTO addresses(user_id, label, road_address, detail, service_area_id, is_default, is_demo, created_by_user_id, created_at, updated_at)
-                   VALUES (?, '집', ?, '101호', ?, ?, 1, ?, ?, ?)""",
-                (user_id, "서울 성북구 안암로 (테스트 주소)" if in_area else "부산 해운대구 (테스트 주소)", area if in_area else None,
-                 int(default), created_by or user_id, now, now)).lastrowid
+                """INSERT INTO addresses(user_id, label, sigungu, dong, detail, service_area_id, is_default, is_demo, created_by_user_id, created_at, updated_at)
+                   VALUES (?, '집', ?, ?, '(테스트 주소) 101호', ?, ?, 1, ?, ?, ?)""",
+                (user_id, sigungu, dong, area if in_area else None, int(default), created_by or user_id, now, now)).lastrowid
+
+    def setting(self, key: str, value) -> None:
+        """운영 설정 값을 바꾼다(예: api.setting("merchant_accept_timeout_min", 1))."""
+        with tx(self.conn):
+            runtime_settings.set_(self.conn, key, value, None)
 
     def order(self, user_id: int, restaurant_id: int, items, *, status: str = "paid", placed_by: int | None = None,
               payer: int | None = None, fulfillment: str = "delivery") -> dict:

@@ -167,7 +167,7 @@ def test_auth_required_and_roles(api):
 
 
 def test_guardian_session_expires_parent_stays(api, clock):
-    """v5: 보호자 30일 만료, 어르신은 끝없이 유지. v6: 보호자는 그대로 만료되고, 어르신은 더 오래 가지만 끝이 있다."""
+    """v5: 보호자 30일 만료, 어르신은 끝없이 유지. v6(D19): 보호자 14일, 어르신 기기는 쓰는 동안 유지되지만 30일 안 쓰면 끝난다."""
     fam = api.family(seniors=1)
     for _ in range(31):
         clock.advance(hours=24)
@@ -175,8 +175,8 @@ def test_guardian_session_expires_parent_stays(api, clock):
         last_g = fam.guardian.get("/api/me")
     assert last_g.status_code == 401
     assert fam.seniors[0].get("/api/me").status_code == 200       # 31일 뒤에도 어르신은 로그인 유지
-    clock.advance(days=366)
-    assert fam.seniors[0].get("/api/me").status_code == 401       # (달라진 점) 그래도 끝은 있다
+    clock.advance(days=31)
+    assert fam.seniors[0].get("/api/me").status_code == 401       # (달라진 점) 30일 넘게 안 쓰면 끝난다
 
 
 def test_logout(api):
@@ -261,7 +261,7 @@ def test_order_rules(api):
     assert R.can_guardian_order(active, T0 + 30000) is True       # 도착하면 가능
     assert R.TEXT["guardianBlocked"].startswith("지금 음식이 오고 있어요")
     # 다른 가족의 주문·정보는 보이지 않는다(v6: 접근 권한 함수가 404 로 답한다)
-    mine, other = api.family(seniors=1, share=["orders"]), api.family(seniors=1, share=["orders"])
+    mine, other = api.family(seniors=1), api.family(seniors=1)
     actor = deps.load_actor(api.conn, api.settings, other.guardian.cookies.get("bm_sid"))
     with pytest.raises(Exception) as e:
         access.require_view(api.conn, actor, mine.seniors[0].user_id, "orders")
@@ -284,12 +284,12 @@ def test_signup_code_parent_login_order_status_notifications(api, db, clock):
     # 3) 다시 로그인해도 가족이 이어진다
     c2 = api.login("PARK77 ", "pw-park-1234")
     assert c2.ok("GET", "/api/family")["members"][0]["id"] == m["id"]
-    # 4) 어르신이 번호로 들어오고 연결을 받아들인다(주문 내역 공유를 켬)
+    # 4) 어르신이 번호로 들어오고 연결을 받아들인다
     p = api.anon()
     p.ok("POST", "/api/auth/invite/redeem", json={"code": code})
-    p.ok("POST", f"/api/me/family-links/{m['id']}/accept", json={"share": {"orders": True}})
+    p.ok("POST", f"/api/me/family-links/{m['id']}/accept")
     # 5) 건강 조건(씹기 어려움)에 맞는 추천 — 옮겨 온 규칙으로 확인
-    settings = {"parentName": "아버지", "address": "서울 성북구 안암로 (테스트 주소)", "payment": "가상 카드 A", "healthConditions": ["chewing"]}
+    settings = {"parentName": "아버지", "address": "서울 성북구 안암동 (테스트 주소)", "payment": "가상 카드 A", "healthConditions": ["chewing"]}
     args = (data["menus"], settings, [], T0, data["health_rules"], data["nutrition"])
     cards, more = R.recommend(*args), R.more_menus(*args)
     assert 1 <= len(cards) <= 3 and len(more) <= 6
@@ -317,9 +317,10 @@ def test_signup_code_parent_login_order_status_notifications(api, db, clock):
     assert (row["ordered_by"], row["placed_by_user_id"]) == ("guardian", b["user"]["id"])
     n = R.notice_list([dict(order, orderedBy="guardian")], T0 + 1000, settings)
     assert n[0]["text"].startswith("내가 ") and n[0]["text"].endswith(" 대신 주문했어요")
-    # 9) 어르신은 한참 지나도(여기서는 80일) 로그인 유지
-    clock.advance(days=80)
-    assert p.ok("GET", "/api/me")["user"]["role"] == "senior"
+    # 9) 어르신은 쓰는 동안 계속 로그인 유지(원본은 90일 뒤 확인 — v6 는 30일 안에 한 번은 써야 한다)
+    for _ in range(3):
+        clock.advance(days=29)
+        assert p.ok("GET", "/api/me")["user"]["role"] == "senior"
 
 
 # ------------------------------------------------------------------ TestParityWithMockApi (2)
