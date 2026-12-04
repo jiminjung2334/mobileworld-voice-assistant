@@ -9,7 +9,7 @@
 - T004 | P1 | competitor-analyst | 배달의민족 기능 조사 | DONE(부분: Y 18·미확인 8 — 앱 전용 화면) | 1 | docs/01_parts/baemin.*
 - T005 | P1 | competitor-analyst | 요기요 기능 조사 | DONE(부분: Y 18·미확인 8 — 고객 앱 전용 화면은 로그인 필요·차단으로 못 봄) | 1 | docs/01_parts/yogiyo.*
 - T006 | P1 | competitor-analyst | 땡겨요 기능 조사 | DONE(2차: Y 9→16, 미확인 17→10 — 남은 10개는 앱 전용 화면) | 2 | docs/01_parts/ddangyo.*
-- T007 | P2 | local-market-researcher | 안암 음식점 A(죽·한식·국밥·생선·건강식·도시락) | DOING(재시도: 1차 2곳·4메뉴) | 2 | data/raw/*_A.csv
+- T007 | P2 | local-market-researcher | 안암 음식점 A(죽·한식·국밥·생선·건강식·도시락) | DONE(2차: 20곳·307메뉴, 확인됨 18·부분확인 2. 건강식 0곳) | 2 | data/raw/*_A.csv
 - T008 | P2 | local-market-researcher | 안암 음식점 B(면·분식·아동) | DONE(9곳·122메뉴, 전부 부분확인 — 검증은 fact-checker 예정) | 1 | data/raw/*_B.csv
 - T009 | P4 | payment-engineer | PG 테스트 환경 조사·결제 설계안 | DONE(설계안 완료. 실제 승인·취소·웹훅은 계정 없이 확인 불가 → C02) | 1 | docs/04_payment_design.md
 - T010 | P7 | privacy-security-engineer | 개인정보·아동·건강정보 요건 조사 | DONE(2차: 법령 8개 원문 대조, PR-01~37. 일부 고시·해석은 '확인 필요'로 남김) | 2 | docs/07_privacy_requirements.md
@@ -19,8 +19,10 @@
 
 ## 2차 (2026-12-04) — 보강·종합
 - T014 | P1 | researcher | 배민·요기요 앱 전용 화면을 공식 설명 자료로 보강 | DONE(부분: 배민 8개 중 7개 보강, 요기요 3개 부분 보강·5개 미확인) | 1 | docs/01_parts/gapfill_*
-- T015 | P1 | fact-checker | 경쟁 서비스 조사 결과 출처 대조 | DOING | 1 | docs/01_parts/factcheck_competitors.*
+- T015 | P1 | fact-checker | 경쟁 서비스 조사 결과 출처 대조 | DONE(64행: 일치 56·부분 일치 7·근거 없음 0·접근 불가 1, 본문 수치 18건 중 근거 없음 1) | 1 | docs/01_parts/factcheck_competitors.*
 
 ## 3차 (2026-12-04) — 설계·기반
 - T016 | P3 | backend-engineer | 아키텍처·DB·API 계약 + 백엔드 기반 구현 | DOING | 1 | docs/03_*.md, backend/, tests/api/
 - T018 | P3·P5 | designer | 디자인 시스템·화면 명세 | DOING | 1 | web/shared/, docs/06_*.md
+- T017 | P1 | product-planner | 경쟁 분석 종합·기능 비교표·이용 흐름·PRD | DOING | 1 | docs/01_*.md, docs/01_feature_comparison.csv
+- T019 | P2 | fact-checker | 안암 음식점·메뉴 데이터 출처 대조 | DOING | 1 | data/raw/factcheck_restaurants.csv, docs/research/anam_factcheck.md
