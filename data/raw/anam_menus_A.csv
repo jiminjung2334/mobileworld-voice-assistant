@@ -1,0 +1,5 @@
+rid,menu_name,price_krw,description,source_url,source_type,verified_date,verify_status,allergen_source_url,notes
+A01,설렁탕,,대표메뉴(페이지 표기),https://www.ktriptips.com/kor/food/2839112,맛집정보 사이트,2026-12-04,부분확인,,가격 미확인
+A01,수육(접시수육),,페이지에 '접시수육 / 수육' 표기,https://www.ktriptips.com/kor/food/2839112,맛집정보 사이트,2026-12-04,부분확인,,가격 미확인
+A02,상전보쌈정식,10000,,https://www.esquirekorea.co.kr/article/55723,기사(2021-06-01),2026-12-04,부분확인,,"2021년 가격, 현재가 미확인"
+A02,돌솥보쌈정식,11000,,https://www.esquirekorea.co.kr/article/55723,기사(2021-06-01),2026-12-04,부분확인,,"2021년 가격, 현재가 미확인"

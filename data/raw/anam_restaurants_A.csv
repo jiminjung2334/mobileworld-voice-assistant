@@ -1,0 +1,3 @@
+rid,name,address,category,hours,delivery_available,takeout_available,min_order,delivery_fee,source_url,source_type,verified_date,partner_status,verify_status,notes
+A01,동우설렁탕 본점,서울특별시 성북구 개운사길 45,국밥·탕류,"10:00~21:00 (준비 15:00~17:00, 토 준비시간 없음, 라스트오더 20:30, 일요일 휴무)",,,,,https://www.ktriptips.com/kor/food/2839112,맛집정보 사이트(한국관광 계열 2차 출처),2026-12-04,candidate,부분확인,"지도 페이지는 직접 못 봄. 주소·시간은 위 사이트 기준, 폐업 표시 없음. 가격 미확인. 안암동 설렁탕집으로 기사(hotplacehunter 등)에도 언급(가격 없음)"
+A02,한상차림밥상(안암),서울 성북구 고려대로8길 35,한식·백반(보쌈정식),,,,,,https://www.esquirekorea.co.kr/article/55723,기사(2차 출처),2026-12-04,candidate,부분확인,"2021-06-01 기사의 주소·가격. 현재 영업·가격 미확인. 같은 이름의 '한상차림 밥상'이 polle에 동대문구 한빛로 28(신설동)로 올라 있고 가격이 다름(한상보쌈정식 15,000원 등) -> 이전했거나 다른 지점일 수 있음, 확인 필요"
