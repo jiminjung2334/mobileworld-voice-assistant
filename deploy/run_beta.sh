@@ -21,7 +21,7 @@ start)
       BM_COOKIE_SECURE=1 BM_TRUST_PROXY_HEADERS=1 BM_DEMO_SEED=1 BM_DEMO_LOGIN=1 BM_DEMO_ADMIN=0 \
       BM_ADMIN_LOGIN_ID="$(sed -n 1p var/beta_admin)" BM_ADMIN_PASSWORD="$(sed -n 2p var/beta_admin)" \
       PAYMENT_PROVIDER=mock PAYMENT_RETURN_BASE_URL="$U" BM_ALLOWED_ORIGINS="$U"
-    setsid nohup .venv/bin/python -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port $PORT --workers 1 --proxy-headers \
+    setsid nohup .venv/bin/python -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port $PORT --workers 1 --proxy-headers --no-access-log \
       > var/beta_server.log 2>&1 < /dev/null & echo $! > var/beta_server.pid )
   for i in $(seq 40); do curl -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:$PORT/healthz" 2>/dev/null | grep -q 200 && break; sleep 0.5; done
   echo "server pid $(cat var/beta_server.pid), tunnel pid $(cat var/beta_tunnel.pid)"; echo "URL $U";;

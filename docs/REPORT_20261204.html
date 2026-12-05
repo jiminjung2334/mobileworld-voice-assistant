@@ -56,7 +56,8 @@ pre.mermaid{background:var(--card);border:1px solid var(--line);border-radius:10
   <h1>밥마중 v6 진행 보고서</h1>
   <p class="lead">밥마중을 안암 지역 독립 배달 플랫폼으로 키우는 프로젝트를 AI 에이전트 조직이 어떻게 운영했는지 기록한 보고서입니다. Manager가 어떤 에이전트를 왜 깨웠고, 그 에이전트가 무엇을 조사·제작했고, 그 결과를 다음 에이전트가 어떻게 받아 이어 갔는지를 실제 파일 기록 그대로 따라갑니다.</p>
   <div class="links">
-    <a href="https://claude.ai/artifact/NMmJ7Tgb1qgm91gsWChR12" target="_blank" rel="noopener"><b>v6 체험판 열기</b><span>보호자·어르신·아이·음식점 화면으로 안암 음식점 29곳과 데모 가게 주문 흐름을 체험 (브라우저 안에서만 동작하는 시제품)</span></a>
+    <a href="https://microphone-herein-projectors-referrals.trycloudflare.com/" target="_blank" rel="noopener"><b>v6 공개 베타 열기 (실제 서버)</b><span>서버13에서 도는 실제 서비스. "데모로 둘러보기"로 보호자·어르신·아이·일반·음식점 계정에 바로 들어갑니다. 결제·배달은 테스트</span></a>
+    <a href="https://claude.ai/artifact/NMmJ7Tgb1qgm91gsWChR12" target="_blank" rel="noopener"><b>v6 체험판 (12/4 시제품)</b><span>서버 없이 브라우저 안에서만 동작하던 첫 시제품</span></a>
     <a href="gallery.html"><b>디자인 시스템 견본</b><span>designer 에이전트가 만든 일반·고령자·아동 세 모드의 화면 부품</span></a>
   </div>
   <div class="kpis">
@@ -196,6 +197,36 @@ flowchart TD
   <div class="step"><div class="who"><b>backend-engineer</b><span class="tag t-fail">중단</span></div><p>API 계약 초안(엔드포인트 약 190개), DB 테이블 56개, 로그인·가족·초대 번호·이벤트·사용자 설정 구현, 테스트 127개 통과까지 진행. CEO 결정 3건의 반영 여부는 확인 전.</p></div>
 </div>
 
+<h2>3-2. 둘째 날(12/5): 계약 하나를 두고 12명 동시 개발 → 통합 → 배포</h2>
+<p class="note">CEO가 "어제 못한 작업 다 이어서, 완료해서 링크까지"를 지시. Manager는 중단됐던 backend-engineer의 결과(API 계약 약 190개, 테이블 56개, 테스트 127)를 점검해 CEO 결정 D26~D28이 이미 반영된 것을 확인하고, 이 계약을 유일한 약속으로 삼아 서버 9명·화면 3명을 한꺼번에 깨웠습니다. 파일 소유와 마이그레이션 번호를 담당마다 나눠 충돌을 막았습니다.</p>
+<div class="tbl"><table>
+<thead><tr><th>에이전트</th><th>맡은 것</th><th>실제 결과</th><th>다음에 넘긴 것</th></tr></thead>
+<tbody>
+<tr><td>backend-engineer (카탈로그)</td><td>주소·음식점·메뉴·검색·즐겨찾기·리뷰</td><td>테스트 35. 입점 준비 중 29곳(메뉴별 출처), 어르신·아이 세션의 목록·검색은 서버가 403</td><td>주문 검증 함수 이름 → 주문 담당</td></tr>
+<tr><td>backend-engineer (주문)</td><td>장바구니·주문·아이 요청·쿠폰·문의</td><td>테스트 45. 한 트랜잭션 안에서 재검사 → 금액 → 한도 예약 → 승인</td><td>동시 주문 검증 → 통합 담당</td></tr>
+<tr><td>payment-engineer</td><td>한도·보호자 승인·테스트 결제·환불·웹훅</td><td>테스트 56(3회 반복 동일). 동시 주문 10개도 한도를 못 넘김, 결제 완료 5회 동시 호출 → 승인 1번</td><td>접점 함수 → 주문·가게·운영자</td></tr>
+<tr><td>merchant-system-engineer</td><td>가게 접수·조리·메뉴·품절·영업시간·정산</td><td>테스트 16. 미접수 5분 자동 취소</td><td>환불 함수 요청 → payment</td></tr>
+<tr><td>delivery-integration-engineer</td><td>테스트 배달 어댑터</td><td>테스트 23. 데모 자동 진행 결제→도착 31초 실측</td><td>취소 연동 → 주문</td></tr>
+<tr><td>personalization-engineer</td><td>개인화 항목·메모리·추천 8단계</td><td>테스트 27. 실측 후보 441 → 12 → 카드 3개, 한도 모듈과 실제 연결</td><td>음성용 함수 → voice-lead</td></tr>
+<tr><td>backend-engineer (운영자)</td><td>입점 심사·계정·주문·결제 현황·통계·설정</td><td>테스트 21</td><td>취소 사유 코드 → 화면</td></tr>
+<tr><td>privacy-security-engineer</td><td>개인정보 기능 + 공격자 관점 점검</td><td>테스트 43, <b>취약점 6건 발견</b>(로그인 없이 남의 결제 취소 등)</td><td>재현 방법과 함께 각 담당에게</td></tr>
+<tr><td>voice-lead</td><td>음성 비서를 새 서버에 연결(유료 호출 없음)</td><td>테스트 27. 확인 번호 없이는 주문 불가, 키가 없으면 "준비 중" 안내</td><td>위젯 → 화면 담당</td></tr>
+<tr><td>frontend-engineer ×3</td><td>첫 화면·일반·보호자 / 어르신·아이 / 가게·운영자</td><td>실제 API로 점검 통과(보호자 25단계, 어르신 접근성 C1~C20 화면 항목, 아이 25장면). 보호자 승인 → 어르신 화면 반영 3.4초, 새 주문 → 가게 화면 1.3초</td><td>불일치 목록 → 통합</td></tr>
+</tbody></table></div>
+<div class="chain">
+  <div class="step"><div class="who"><b>privacy-security-engineer</b><span class="tag t-agent">공격 테스트</span></div><p>서버13에서 "로그인 없이 결제 복귀 주소 한 번으로 남의 대기 결제가 취소됨"(S-05)을 실제로 재현해 보고.</p></div>
+  <div class="arrow">Manager가 아직 일하고 있던 payment-engineer에게 즉시 메시지</div>
+  <div class="step"><div class="who"><b>payment-engineer</b><span class="tag t-agent">수정</span></div><p>결제자 세션 또는 PG 재조회로 확인될 때만 상태를 바꾸게 고치고, 같은 공격 시나리오 테스트를 추가. 보안 테스트의 해당 항목이 "실패 예상"에서 "통과"로 바뀜.</p></div>
+</div>
+<div class="chain">
+  <div class="step mgr"><div class="who"><b>Manager</b><span class="tag t-mgr">통합 판단</span></div><p>12명의 전달 요약을 대조해 어긋난 곳을 찾음(예: 운영자 화면은 <code>delivery_failed</code>를 보내는데 서버는 <code>delivery_issue</code>만 받음). 서버 통합 담당과 화면 통합 담당을 동시에 깨우고, 서버 쪽 수정 결과를 화면 담당에게 메시지로 전달.</p></div>
+  <div class="arrow">통합 2명</div>
+  <div class="step"><div class="who"><b>backend-engineer (통합)</b><span class="tag t-agent">서버</span></div><p>남은 보안 문제 3건 해결, 담당 간 연결 누락 보완, 데모 메뉴 사진 연결, 계약 v0.3. 실제 모듈을 잇는 통합 흐름 테스트 6개(어르신 주문 → 보호자 승인 → 결제 → 가게 → 배달 → 도착, 운영자 취소 → 환불, 동시 주문 2개 → 1건). <b>서버 테스트 434 통과·실패 0.</b></p></div>
+  <div class="step"><div class="who"><b>frontend-engineer (통합)</b><span class="tag t-agent">화면</span></div><p>사유 코드 통일, 음성 버튼 어르신 모드(22px·입력칸 숨김), 로그인 만료 전 안내, 모든 화면에 법률 문서·테스트 안내. 화면 점검 6개 + 통합 27단계 통과.</p></div>
+  <div class="arrow">Manager가 배포</div>
+  <div class="step mgr"><div class="who"><b>Manager</b><span class="tag t-mgr">배포·확인</span></div><p>서버13에 운영 설정(쿠키 보안, 데모 운영자 끔, 운영자 비밀번호는 서버 파일에만)으로 띄우고 임시 터널로 공개. 공개 주소에서 전체 흐름을 직접 실행: 어르신 추천 → 주문 → 보호자 승인 → 모의 결제창 승인 → 가게 접수·조리 → 테스트 배달 → <b>도착(delivered)</b>, 화면 JS 오류 0.</p></div>
+</div>
+
 <h2>4. Manager가 직접 개입한 지점</h2>
 <div class="tbl"><table>
 <thead><tr><th>상황</th><th>Manager가 한 일</th></tr></thead>
@@ -230,9 +261,11 @@ flowchart TD
 <tr><td>안암 음식점 데이터</td><td>29곳·메뉴 429개, 출처 전수 대조</td><td><span class="st done">완료</span></td></tr>
 <tr><td>요구사항</td><td>FR 165개, 결제·개인정보·접근성·아동·배포 설계</td><td><span class="st done">완료</span></td></tr>
 <tr><td>디자인 시스템</td><td>3모드, 컴포넌트·아이콘·화면 명세</td><td><span class="st done">완료</span></td></tr>
-<tr><td>체험판</td><td>보호자·어르신·아이·음식점 화면, 브라우저 안에서만 동작</td><td><span class="st part">시제품</span></td></tr>
-<tr><td>실제 백엔드</td><td>로그인·가족·초대 번호·이벤트, 테스트 127 통과</td><td><span class="st part">중단</span></td></tr>
-<tr><td>주문·결제·음식점·운영자 실서비스, 배포</td><td>설계만 있음</td><td><span class="st todo">미구현</span></td></tr>
+<tr><td>실제 서비스(서버+DB+6개 역할 화면)</td><td>주문·장바구니·보호자 한도·승인·테스트 결제·환불·음식점 관리자·운영자·테스트 배달·개인화 추천·개인정보, 서버 테스트 434 통과</td><td><span class="st done">테스트 환경 구현 완료</span></td></tr>
+<tr><td>공개 베타 배포</td><td>서버13 + 임시 터널, 공개 주소에서 전체 흐름 통과</td><td><span class="st done">테스트 환경 구현 완료</span></td></tr>
+<tr><td>음성 비서</td><td>새 서버 연결·안전장치 완료, 실제 모델 호출은 꺼짐</td><td><span class="st part">부분 구현</span></td></tr>
+<tr><td>토스 PG 테스트 연동</td><td>코드만 있음(테스트 키 없음)</td><td><span class="st ext">외부 권한 필요</span></td></tr>
+<tr><td>사람 사용자 평가</td><td>실제 고령자·아동 테스트 없음</td><td><span class="st todo">미실시</span></td></tr>
 <tr><td>실결제·고정 주소·법률 검토·입점 연락</td><td>CEO 확인 사항으로 정리</td><td><span class="st ext">외부 권한 필요</span></td></tr>
 </tbody></table></div>
 <p><b>급한 일</b>: 음성 비서의 <code>gpt-5</code>가 2026-12-11에 종료됩니다. 교체 모델을 정해야 기존 음성 시연이 끊기지 않습니다.</p>
