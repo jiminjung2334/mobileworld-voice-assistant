@@ -22,8 +22,22 @@
 - T015 | P1 | fact-checker | 경쟁 서비스 조사 결과 출처 대조 | DONE(64행: 일치 56·부분 일치 7·근거 없음 0·접근 불가 1, 본문 수치 18건 중 근거 없음 1) | 1 | docs/01_parts/factcheck_competitors.*
 
 ## 3차 (2026-12-04) — 설계·기반
-- T016 | P3 | backend-engineer | 아키텍처·DB·API 계약 + 백엔드 기반 구현 | DOING | 1 | docs/03_*.md, backend/, tests/api/
+- T016 | P3 | backend-engineer | 아키텍처·DB·API 계약 + 백엔드 기반 구현 | DONE(12/4 CEO 지시로 멈춤 → 12/5 Manager 확인: 계약 D16~D28 반영, 테스트 127 통과) | 1 | docs/03_*.md, backend/, tests/api/
 - T018 | P3·P5 | designer | 디자인 시스템·화면 명세 | DONE(토큰 3모드, 컴포넌트 20묶음, 아이콘 79개, 견본 점검: 가로 스크롤 0·겹침 0·대비 최저 5.18. 화면 적용은 프론트 작업에서) | 1 | web/shared/, docs/06_*.md
 - T017 | P1 | product-planner | 경쟁 분석 종합·기능 비교표·이용 흐름·PRD | DONE(FR 165개: P0 130·P1 33·P2 2, 정정 20건 반영) | 1 | docs/01_*.md, docs/01_feature_comparison.csv
 - T019 | P2 | fact-checker | 안암 음식점·메뉴 데이터 출처 대조 | DONE(29곳 이름·주소 일치, 가격 416행 전수 대조 불일치 0, B03 확인됨 승격 제안) | 1 | data/raw/factcheck_restaurants.csv, docs/research/anam_factcheck.md
 - T020 | P2 | merchant-system-engineer | 안암 후보 데이터 확정·입점 계획 | DONE(음식점 29곳: 확인됨 19·부분확인 10, 메뉴 429행: 확인됨 271·부분확인 158) | 1 | data/anam_*_candidates.csv, docs/02_*.md
+
+## 4차 (2026-12-05) — 병렬 개발 (계약 `docs/03_api_contract.md` 기준)
+- T021 | P3 | backend-engineer | 주소·음식점·메뉴·검색·즐겨찾기·리뷰 | DOING | 1 | 계약 9·10절
+- T022 | P3·P8 | backend-engineer | 장바구니·주문·아동 요청·쿠폰·문의 | DOING | 1 | 계약 11절
+- T023 | P3 | backend-engineer | 운영자 기능 | DOING | 1 | 계약 19절
+- T024 | P3 | merchant-system-engineer | 음식점 관리자 | DOING | 1 | 계약 12절
+- T025 | P4 | payment-engineer | 한도·승인·결제·환불·웹훅 | DOING | 1 | 계약 13·14절
+- T026 | P8 | delivery-integration-engineer | 테스트 배달 어댑터 | DOING | 1 | 계약 15절
+- T027 | P6 | personalization-engineer | 개인화·메모리·추천 | DOING | 1 | 계약 16절
+- T028 | P7 | privacy-security-engineer | 개인정보 기능·보안 점검 | DOING | 1 | 계약 17절
+- T029 | P6 | voice-lead | 음성 비서 연결 | DOING | 1 | 계약 18절
+- T030 | P3 | frontend-engineer | 첫 화면·일반·보호자 화면 | DOING | 1 | web/index, app, guardian
+- T031 | P5 | frontend-engineer | 고령자·아동 화면 | DOING | 1 | web/senior, child
+- T032 | P3 | frontend-engineer | 음식점·운영자 화면 | DOING | 1 | web/merchant, admin
