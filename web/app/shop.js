@@ -1254,7 +1254,7 @@ export function uiSettingsForm(opt, ui, preview = "") {
     ${seg("voice_autoplay", "화면에 들어오면 읽어 주기", tf(opt.voice_autoplay))}
     ${preview}</div>`;
 }
-export const APPROVAL_REASON = { child_always: "어린이 주문은 항상 보호자 승인을 받아요", threshold: "정한 금액 이상이에요", over_limit: "한도를 넘었어요", payment_request: "보호자가 직접 결제해야 해요" };
+export const APPROVAL_REASON = { child_always: "주문마다 허락 받기로 정해 두었어요", threshold: "정한 금액 이상이에요", over_limit: "한도를 넘었어요", payment_request: "보호자가 직접 결제해야 해요", same_item_qty: "같은 메뉴를 여러 개 주문하려고 해요" };
 export const BLOCK_MSG = {
   no_payer: "결제할 보호자가 아직 연결되지 않았어요.", payment_paused: "보호자가 결제를 잠시 멈췄어요.", payment_revoked: "보호자가 결제 권한을 해제했어요.",
   outside_allowed_hours: "주문할 수 있는 시간이 아니에요.", restaurant_not_allowed: "보호자가 허용하지 않은 가게예요.", menu_not_allowed: "보호자가 허용하지 않은 메뉴예요.",

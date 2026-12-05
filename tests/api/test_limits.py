@@ -152,7 +152,9 @@ def test_allowed_hours_and_next_allowed(api, db, clock):
 
 
 def test_week_starts_monday_and_refund_restores_order_day(api, db, clock):
-    fam, g, s, rid, mid = setup_member(api, consent="mock_pm_ok", limits_body={"weekly_max": 25000, "over_limit_action": "block"})
+    # 같은 메뉴를 1시간 안에 3개 주문하므로 D34(같은 메뉴 승인)는 꺼 둔다 — 이 테스트는 주간 한도만 본다
+    fam, g, s, rid, mid = setup_member(api, consent="mock_pm_ok", limits_body={"weekly_max": 25000, "over_limit_action": "block",
+                                                                             "same_item_qty_threshold": None})
     clock.set_kst(2026, 12, 6, 23, 0)                        # 일요일(지난주)
     place(api, db, s.user_id, rid, [(mid, 2)])               # 18000
     clock.set_kst(2026, 12, 7, 9, 0)                         # 월요일 → 새 주
@@ -216,7 +218,7 @@ def test_allowed_menu_ids_and_menu_endpoints(api, db):
     mid2 = api.menu(rid, "김밥", 4000, allergens=[])
     other = api.restaurant()
     mid3 = api.menu(other, "우동", 6000)
-    assert limits.allowed_menu_ids(db, c.user_id) is None
+    assert limits.allowed_menu_ids(db, c.user_id) == {mid}         # D35: 아이는 모드 'all' 이어도 고른 메뉴만(None = 제한 없음이 아니다)
     b = g.ok("PUT", f"/api/family/members/{c.member_id}/limits/allowed-menus", json={"menus_mode": "allowlist", "menu_ids": [mid2, mid3]})
     assert b["limits"]["allowed_menu_ids"] == [mid2, mid3]
     assert limits.allowed_menu_ids(db, c.user_id) == {mid2, mid3}

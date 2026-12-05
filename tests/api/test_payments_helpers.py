@@ -74,6 +74,9 @@ def setup_member(api, *, child_band: str | None = None, consent: str | None = No
     m = fam.children[0] if child_band else fam.seniors[0]
     rid = api.restaurant()
     mid = api.menu(rid, "죽", 8000, allergens=[])
+    if child_band:
+        # D35: 아이는 보호자가 고른 메뉴만 주문할 수 있다(모드 'all' 이어도). 결제·승인 테스트의 전제로 그 메뉴를 골라 둔다
+        g.ok("PUT", f"/api/family/members/{m.member_id}/limits/allowed-menus", json={"menus_mode": "all", "menu_ids": [mid]})
     if consent:
         g.ok("PUT", f"/api/family/members/{m.member_id}/stored-method", json={"agree": True, "test_token": consent})
     if limits_body:

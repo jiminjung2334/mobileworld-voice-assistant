@@ -149,7 +149,7 @@
 
 **LimitPreview** `{allowed, block_code?, requires_approval, approval_reasons: [..], payment_mode?, remaining?: {per_order?, daily?, weekly?, monthly?}}` — 3.1 참고. 아동 응답에는 `remaining` 이 없다.
 
-**Order** `{id, status, status_label, status_desc, timeline_step?, is_active, is_test: true, user: {id, display_name}, placed_by: {id, display_name}, ordered_by: self|guardian, via: app|voice, restaurant: {id, name, is_demo}, fulfillment, items: [OrderItem], amounts: Amounts, address_text?, request_note?, est_prep_minutes?, est_ready_at?, accept_deadline_at?, cancel_mode: direct|request|none, cancel_request?: {status: pending|approved|rejected, requested_at, reason?, resolved_at?}, cancel?: {reason_code?, reason_text?, at}, refund_pending, acknowledged_at?, approval?: {id, status, expires_at}, payment?: {id, status, next_action}, delivery?: Delivery, history: [{from?, status, label, actor_type, reason_code?, at, demo_auto}], review_id?, created_at, updated_at}`
+**Order** `{id, status, status_label, status_desc, timeline_step?, is_active, is_test: true, user: {id, display_name}, placed_by: {id, display_name}, ordered_by: self|guardian, via: app|voice, restaurant: {id, name, is_demo}, fulfillment, items: [OrderItem], amounts: Amounts, address_text?, request_note?, est_prep_minutes?, est_ready_at?, accept_deadline_at?, cancel_mode: direct|request|none, cancel_request?: {status: pending|approved|rejected, requested_at, reason?, resolved_at?}, cancel?: {reason_code?, reason_text?, at}, refund_pending, acknowledged_at?, approval?: {id, status, expires_at, reasons}, payment?: {id, status, next_action}, delivery?: Delivery, history: [{from?, status, label, actor_type, reason_code?, at, demo_auto}], review_id?, created_at, updated_at}`
 - `status`: `awaiting_approval|awaiting_payment|paid|accepted|cooking|ready|delivering|delivered|picked_up|approval_rejected|approval_expired|payment_failed|canceled|store_rejected`(아키텍처 4절). `status_label`·`status_desc` 는 쉬운 말(예: "조리중" / "가게에서 음식을 만들고 있어요").
 - `timeline_step`: 기존 4단계 그림(0 접수 · 1 조리중 · 2 배달중 · 3 도착)에서의 위치. 대기·종료 상태는 `null`.
 - `history[].demo_auto: true` 면 "데모 자동 진행"으로 넘어간 단계다(화면에 표시).
@@ -161,9 +161,11 @@
 
 **ChildRequest**(아동에게 보이는 주문) `{id, status: requested|approved|rejected|expired|ordered|canceled, items: [{menu_id, name, image_url?}], order_status_label?, timeline_step?, message_key, is_test: true, created_at}` — **금액·결제·보호자 정보가 없다**(아동 UX 6절). `message_key` 는 아동 문구표의 열쇠(`sent|approved|rejected|limit|closed_time|sold_out|expired|test`).
 
-**Approval** `{id, order_id, status: pending|approved|rejected|expired|superseded|canceled, reasons: [child_always|threshold|over_limit|payment_request], amount, requester: {user_id, member_id, display_name}, restaurant: {id, name}, items: [{name, quantity, line_amount}], expires_at, responded_at?, reject_reason_code?, created_at, is_test: true}`
+**Approval** `{id, order_id, status: pending|approved|rejected|expired|superseded|canceled, reasons: [child_always|threshold|over_limit|payment_request|same_item_qty], amount, requester: {user_id, member_id, display_name}, restaurant: {id, name}, items: [{name, quantity, line_amount}], expires_at, responded_at?, reject_reason_code?, created_at, is_test: true}`
 
-**LimitSettings** `{member_id, member_user_id, per_order_max?, daily_max?, weekly_max?, monthly_max?, approval_threshold?, always_require_approval, require_approval_each_order, always_require_approval_locked, auto_approve_within_limits, over_limit_action: block|request_approval, allowed_hours?: [{days: [0..6], start: "HH:MM", end: "HH:MM"}], restaurants_mode: all|allowlist, allowed_restaurant_ids: [..], menus_mode: all|allowlist, allowed_menu_ids: [..], excluded_menu_ids: [..], paused, payment_revoked_at?, approval_ttl_min, re_request_wait_min, week_start, updated_at?}` — 요일 0=월. **T036(D30)**: `require_approval_each_order`("주문마다 내 허락 받기") = `always_require_approval` 과 같은 값(둘 중 어느 이름으로 보내도 된다). 기본 꺼짐, 미취학도 끌 수 있다 → `always_require_approval_locked` 는 항상 `false`. `auto_approve_within_limits` 는 더 이상 쓰지 않는다(값은 남김). `excluded_menu_ids` = 빼는 메뉴(D31, 어르신·아이 모두, `menus_mode` 와 상관없이 항상 막힘).
+**LimitSettings** `{member_id, member_user_id, per_order_max?, daily_max?, weekly_max?, monthly_max?, approval_threshold?, always_require_approval, require_approval_each_order, always_require_approval_locked, auto_approve_within_limits, over_limit_action: block|request_approval, allowed_hours?: [{days: [0..6], start: "HH:MM", end: "HH:MM"}], restaurants_mode: all|allowlist, allowed_restaurant_ids: [..], menus_mode: all|allowlist, allowed_menu_ids: [..], excluded_menu_ids: [..], paused, payment_revoked_at?, approval_ttl_min, re_request_wait_min, week_start, same_item_qty_threshold?, updated_at?}` — 요일 0=월. **T036(D30)**: `require_approval_each_order`("주문마다 내 허락 받기") = `always_require_approval` 과 같은 값(둘 중 어느 이름으로 보내도 된다). 기본 꺼짐, 미취학도 끌 수 있다 → `always_require_approval_locked` 는 항상 `false`. `auto_approve_within_limits` 는 더 이상 쓰지 않는다(값은 남김). `excluded_menu_ids` = 빼는 메뉴(D31, 어르신·아이 모두, `menus_mode` 와 상관없이 항상 막힘). **T039(D34)**: `same_item_qty_threshold` = 같은 메뉴 몇 개부터 보호자 승인인지(정수 2~20, 기본 3, `null` = 끄기). 한도를 정한 적 없는 구성원도 3 으로 본다. `PUT …/limits` 로 바꾸며, 범위 밖·정수가 아니면 **422** `invalid_limits`(`fields.same_item_qty_threshold`). **T041(D35)**: 읽기 전용 칸 `allowed_menus: [MenuChoice]`(고른 메뉴의 확인된 정보, `allowed_menu_ids` 순서) · `child_menu_set`(아이면 고른 메뉴(빼는 메뉴 제외)가 하나라도 있는지 true/false, 어르신은 `null`).
+
+**MenuChoice**(T041, D35 — 보호자가 구성원 메뉴를 고를 때) `{id, name, restaurant_id, restaurant_name, is_demo, price, description?, allergens?: [..](null=정보 없음), allergen_status: declared|unknown, allergen_source?: {kind: store_declared|demo_data, label, url?, verified_date?}(정보 없으면 null), allergy_check, selectable, not_selectable_reason?: allergy_blocked|allergy_unknown, image_url?, image_is_example, nutrition: null, nutrition_note, picked?, excluded?}` — **`nutrition` 은 항상 `null`**: 당류·지방 등 수치는 출처 있는 자료가 없어 지어내지 않는다(화면은 `nutrition_note` "영양 정보 없음"을 보여 준다). `picked`·`excluded` 는 후보 목록에서만.
 
 **LimitStatus** `{per_order_max?, daily?: {max, used, remaining}, weekly?: {…}, monthly?: {…}, approval_threshold?, paused, orderable_now, block_code?, next_allowed_at?}`
 
@@ -218,11 +220,13 @@ HTTP 가 아니라 파이썬 함수다. 자료형은 `backend/app/core/contracts
 | `no_payer` | 결제 책임자가 없음(가족 연결 전) | — |
 | `payment_paused` / `payment_revoked` | 보호자가 결제를 일시 중지 / 권한 해제 | `closed_time` |
 | `outside_allowed_hours` | 주문 가능한 시간이 아님 | `closed_time` |
-| `restaurant_not_allowed` / `menu_not_allowed` | 보호자가 허용하지 않은 가게·메뉴 | — (목록에 안 나옴) |
+| `restaurant_not_allowed` / `menu_not_allowed` | 보호자가 허용하지 않은 가게·메뉴. **아이(D35)는 `menus_mode` 와 상관없이('all' 이어도) 고른 메뉴 밖이면 `menu_not_allowed`** | — (목록에 안 나옴) |
+| `child_menu_not_set` | **(T041, D35)** 아이에게 보호자가 고른 메뉴(빼는 메뉴 제외)가 하나도 없음. 아이는 아무것도 주문할 수 없다. `core/contracts.LIMIT_BLOCK_CODES` 에는 아직 없어 `LimitBlocked` 가 아니라 같은 모양의 409 `ApiError` 로 던진다(change_requests) | `menu_not_set`(새 열쇠 — 문구는 프론트: "보호자에게 음식을 골라 달라고 해요") |
 | `limit_per_order_exceeded` `limit_daily_exceeded` `limit_weekly_exceeded` `limit_monthly_exceeded` | 한도 초과(보호자 설정이 '차단'일 때. '승인 요청'이면 막지 않고 `requires_approval`) | `limit` |
 | `re_request_too_soon` | 같은 요청을 다시 보내기까지 기다리는 시간 | `sent` |
 
-`approval_reasons`: `child_always`(미취학은 항상, 저학년은 자동 승인을 켜지 않았으면) · `threshold`(기준 금액 이상) · `over_limit`(한도 초과 + 설정이 승인 요청) · `payment_request`(무인 결제를 쓸 수 없어 보호자가 직접 결제).
+`approval_reasons`: `child_always`(미취학은 항상, 저학년은 자동 승인을 켜지 않았으면) · `threshold`(기준 금액 이상) · `over_limit`(한도 초과 + 설정이 승인 요청) · `payment_request`(무인 결제를 쓸 수 없어 보호자가 직접 결제) · `same_item_qty`(D34, T039: 메뉴마다 이번 주문 수량 + 최근 60분 안 그 구성원 주문의 같은 메뉴 수량이 `same_item_qty_threshold` 이상. 취소·결제 실패·가게 거절·승인 거절·승인 만료 주문은 빼고, 보호자가 대신 넣은 주문은 센다. 보호자가 직접 하는 주문에는 붙지 않는다. 다른 사유와 함께 붙을 수 있다).
+`limits.preview(..., menu_qty={menu_id: 수량})`(선택 인자, T039): 장바구니 미리보기가 수량을 넘긴다. 없으면 `menu_ids` 에 나온 횟수를 수량으로 본다. `check_and_reserve` 는 방금 넣은 `order_items` 에서 수량을 읽는다(`OrderDraft` 는 그대로).
 
 결제 쪽이 주문 상태를 바꿀 때는 3.2 의 `transition` 을 **자기 트랜잭션 안에서** 부른다(결제 `paid` + 예약 `captured` + 주문 `paid` 가 한 트랜잭션 — 결제 설계 I5).
 
@@ -446,16 +450,16 @@ T033 반영(변경 요청 T021)
 | 방식·주소 | 역할 | 요청 | 응답 | 오류 |
 |---|---|---|---|---|
 | `GET /api/cart` | general, senior, guardian, **child(T036)** | `?for_user_id=` | `{cart: Cart}` 비어 있으면 `items: []`. **주문 전 확인 화면은 이 응답을 그린다**(담긴 음식·수량·총액·배달비·남은 한도·승인 필요 여부) | 404 |
-| `POST /api/cart/quick` | senior, guardian(+`for_user_id`), general, **child(T036 — 수량 1만)** | `{for_user_id?, menu_id, quantity?: 1}` | `{cart: Cart}` 장바구니를 비우고 그 메뉴 하나(옵션은 기본값)를 담은 뒤 확인 화면용 Cart 를 준다 — **어르신·아이의 "추천 메뉴 한 번 누르기"** | 409 `restaurant_not_orderable` / `menu_unavailable` / `sold_out` / `price_unknown` / `allergy_blocked` / `allergy_unknown` / `health_blocked` / `menu_not_allowed` |
+| `POST /api/cart/quick` | senior, guardian(+`for_user_id`), general, **child(T036 — 수량 1만)** | `{for_user_id?, menu_id, quantity?: 1}` | `{cart: Cart}` 장바구니를 비우고 그 메뉴 하나(옵션은 기본값)를 담은 뒤 확인 화면용 Cart 를 준다 — **어르신·아이의 "추천 메뉴 한 번 누르기"** | 409 `restaurant_not_orderable` / `menu_unavailable` / `sold_out` / `price_unknown` / `allergy_blocked` / `allergy_unknown` / `health_blocked` / `menu_not_allowed` / `child_menu_not_set`(T041) |
 | `PUT /api/cart` | 같음 | `{for_user_id?, fulfillment?, address_id?, user_coupon_id?(null=빼기), request_note?}` | `{cart}` | 400, 403(어르신은 `address_id`·`request_note` 변경 불가), 404, 409 `coupon_not_applicable` |
-| `POST /api/cart/items` | 같음 | `{for_user_id?, menu_id, quantity: 1..20, option_ids: [..], replace?: false}` | 201 `{cart}` | 409 `cart_restaurant_mismatch`(다른 가게 메뉴 — `replace: true` 로 다시 보내면 비우고 담는다), 409 `restaurant_not_orderable` / `menu_unavailable` / `sold_out` / `price_unknown` / `allergy_blocked`, 400 `option_invalid` |
+| `POST /api/cart/items` | 같음 | `{for_user_id?, menu_id, quantity: 1..20, option_ids: [..], replace?: false}` | 201 `{cart}` | 409 `cart_restaurant_mismatch`(다른 가게 메뉴 — `replace: true` 로 다시 보내면 비우고 담는다), 409 `restaurant_not_orderable` / `menu_unavailable` / `sold_out` / `price_unknown` / `allergy_blocked`, 받는 사람이 아이면 `menu_not_allowed` / `child_menu_not_set`(T041), 400 `option_invalid` |
 | `PATCH /api/cart/items/{item_id}` | 같음 | `{quantity?, option_ids?}` | `{cart}` | 400, 404 |
 | `DELETE /api/cart/items/{item_id}` · `DELETE /api/cart` | 같음 | `?for_user_id=` | `{cart}` | 404 |
 
 어르신·아이 화면에는 장바구니 화면이 따로 없다(D23). 서버 장바구니는 안에서만 쓰이고, 어르신과 **아이(D30, T036)** 는 `POST /api/cart/quick` → 확인 화면(`Cart`) → `POST /api/orders` 로 간다. 아이는 `PUT /api/cart`·`/api/cart/items`·`DELETE` 를 쓸 수 없다(403).
 
 **아이 간편 주문(D30, T036)**
-- 아이가 고를 수 있는 메뉴 = 보호자가 그 아이에게 고른 메뉴(`limit_allowed_menus`, 빼는 메뉴 제외)만. 고른 것이 없으면 아무것도 주문할 수 없다(`menu_not_allowed`). 알레르기 정보 없는 메뉴는 아이에게 항상 막힌다(`allergy_unknown`).
+- 아이가 고를 수 있는 메뉴 = 보호자가 그 아이에게 고른 메뉴(`limit_allowed_menus`, 빼는 메뉴 제외)만 — **`menus_mode` 가 'all' 이어도(D35, T041)**. 추천·간편 주문·장바구니 담기(보호자가 아이 대신 담을 때 포함)·주문 생성·한도 판단 모두 같은 규칙. 고른 것이 없으면 아무것도 주문할 수 없다(409 **`child_menu_not_set`**, T041 — 전에는 `menu_not_allowed`). `limits.allowed_menu_ids(아이)` 는 `None`(제한 없음)을 주지 않고 집합(비면 빈 집합)을 준다. 알레르기 정보 없는 메뉴는 아이에게 항상 막힌다(`allergy_unknown`).
 - 서버 검사: 허용 메뉴 → 주문 가능 시간·일시 중지·결제 권한(3.1 차단 코드) → 알레르기 → 한도. 한도 안이고 '주문마다 내 허락 받기'가 꺼져 있고 보호자의 무인 결제 동의가 있으면 **승인 없이 바로 결제(모의 PG)** → `next.action: "none"`.
   한도를 넘거나(`over_limit`) '주문마다 내 허락 받기'가 켜져 있거나(`child_always`) 무인 결제 동의가 없으면(`payment_request`) `awaiting_approval` → `next.action: "wait_approval"`.
 - 아이에게 가는 `Cart` 에는 `limit.remaining`·`limit.payment_mode`·`coupon` 이 없다. 메뉴 가격·합계는 있다(추천 카드와 같다).
@@ -581,8 +585,9 @@ T033 반영(변경 요청 T022)
 | 방식·주소 | 역할 | 요청 | 응답 | 오류 |
 |---|---|---|---|---|
 | `GET /api/family/members/{member_id}/limits` | guardian | — | `{limits: LimitSettings, status: LimitStatus}` | 404 |
-| `PUT /api/family/members/{member_id}/limits` | guardian | LimitSettings 의 바꿀 칸 | `{limits, status}` 변경 이력은 감사 기록, 구성원에게 `limits.changed` | 400 `invalid_limits`, 409 `link_not_active` (`preschool_approval_locked` 는 D30 으로 없어짐) |
+| `PUT /api/family/members/{member_id}/limits` | guardian | LimitSettings 의 바꿀 칸 | `{limits, status}` 변경 이력은 감사 기록, 구성원에게 `limits.changed` | 400 `invalid_limits`, 422 `invalid_limits`(`same_item_qty_threshold` 범위 밖, T039), 409 `link_not_active` (`preschool_approval_locked` 는 D30 으로 없어짐) |
 | `PUT /api/family/members/{member_id}/limits/allowed-menus` | guardian | `{menus_mode, menu_ids: [..], excluded_menu_ids?: [..]}` | `{limits}` 구성원(어르신·아이)마다 "허용 음식"·"빼는 음식"(D31). `excluded_menu_ids` 를 안 보내면 그대로 둔다 | 400, 404 |
+| `GET /api/family/members/{member_id}/limits/menu-candidates` | guardian | — | `{member_id, member_user_id, is_child, menus: [MenuChoice](picked·excluded 포함), nutrition_note, is_test: true}` **T041(D35)**: 보호자가 메뉴를 고를 때 보는 후보 — 제휴·데모 가게(제휴 전 candidate 제외)의 판매 중·가격 확인된 메뉴. 확인된 정보(설명·알레르기 표시와 출처)만, `nutrition: null`. 아이면 알레르기 정보 없는 메뉴는 `selectable: false`(`allergy_unknown`) | 403(보호자 아님), 404 |
 | `PUT /api/family/members/{member_id}/limits/allowed-restaurants` | guardian | `{restaurants_mode, restaurant_ids: [..]}` | `{limits}` | 400, 404 |
 | `POST /api/family/members/{member_id}/limits/pause` · `/resume` | guardian | — | `{limits}` 결제 일시 중지 | 404 |
 | `POST /api/family/members/{member_id}/limits/revoke-payment` | guardian | — | `{limits}` 결제 권한 해제(다시 켜려면 `PUT limits` + 동의) | 404 |
@@ -676,7 +681,7 @@ T033 반영(변경 요청 T026)
 
 - **RecoMenu** = Menu(짧게) + `{reason, restaurant: {id, name, is_demo}, total_preview: {items_amount, delivery_fee, total_amount}, allergy_check}` — 어르신 카드에는 음식점 이름만 간단히 표기하고, 누르면 `POST /api/cart/quick` 으로 간다. 주문할 수 없는 가게(candidate 등)의 메뉴는 추천에 나오지 않는다(1단계). 점수 요소·가중치는 사용자 응답에 넣지 않고 `recommendation_logs` 에 남긴다(운영자·비교 평가용).
 - 추천 순서(원문 10.3): ① 배달 가능 지역·영업 상태 ② 품절 ③ 알레르기·필수 제한(**절대 완화하지 않는다**, 수치를 모르면 제외) ④ 보호자 한도·주문 조건(`limits.preview`, `allowed_menu_ids`) ⑤ 음식 선호·최근 주문 ⑥ 시간대·가격 선호 ⑦ 순위 ⑧ 쉬운 추천 이유. 단계마다 남은 후보 수를 `stages` 에 기록한다. 출발점은 `domain/rules.py`(옛 규칙, 테스트 유지).
-- 결과가 0개면 `zero_result_reason`(예: `health_conditions_too_strict`)을 주고, 조건을 완화해 채우지 않는다.
+- 결과가 0개면 `zero_result_reason`(예: `health_conditions_too_strict`)을 주고, 조건을 완화해 채우지 않는다. 아이에게 보호자가 고른 메뉴가 하나도 없으면 `zero_result_reason: "child_menu_not_set"`(T041, D35).
 - 건강·알레르기 항목(`is_sensitive`)의 규칙(원문 10.4):
   - LLM(`source: llm_inferred`)은 이 항목을 확정(`confirmed`)하거나 지울 수 없다(서비스 함수가 403 `confirmation_required`) — `pending_confirmation` 으로만 만들 수 있고(스키마가 막는다), 본인 또는 보호자가 화면에서 `confirm`/`retract` 한다.
   - **막는 쪽은 바로, 푸는 쪽은 확인 뒤**: 확인 대기 중인 알레르기도 주문 검사에서는 막는 데 쓰인다(`effective: true`). 지우거나 완화하는 것은 확인을 거쳐야 반영된다.

@@ -92,6 +92,7 @@
     const [route, param] = (location.hash.slice(1) || "home").split("/");
     const changed = route !== S.route || (param || "") !== S.param;
     S.route = route; S.param = param || "";
+    $main.classList.toggle("sr-main--list", route === "home" || route === "more" || !SCREENS[route]);
     if (changed && S.flash && S.flash.route !== route) S.flash = null;
     setTop();
     const fn = SCREENS[route] || SCREENS.home;
@@ -114,13 +115,17 @@
   }
 
   /* ── S-01 홈 ── */
+  /* D36: 줄형(왼쪽 사진 96px · 이름 · 가격 · 가게 · 오른쪽 화살표, 추천 이유는 줄 맨 아래 한 줄). 390×844 에서 3줄이 스크롤 없이 보이게 */
   function menuCard(m, src, idx) {
-    return `<button type="button" class="bm-menu-card" data-act="pick" data-src="${src}" data-idx="${idx}">
-      <span class="bm-menu-card__text"><span class="bm-menu-card__name">${esc(m.name)}</span>
-        <span class="sr-card-meta"><span class="bm-sub">${esc((m.restaurant && m.restaurant.name) || m.restaurant_name || "")}</span>${demoBadge(m.restaurant)}</span>
-        ${m.reason ? `<span class="bm-sub sr-reason">${ic(/★|별점|좋아했/.test(m.reason) ? "star" : "check")}${esc(m.reason)}</span>` : ""}
-        <span class="bm-price">${won(m.price)}</span></span>
-      ${photo(...imgOf(m), "bm-menu-card__photo")}${ic("chevron-right").replace('class="bm-icon"', 'class="bm-icon bm-menu-card__chev"')}</button>`;
+    const store = (m.restaurant && m.restaurant.name) || m.restaurant_name || "";
+    /* 가게 이름에 이미 '데모'가 있으면 [데모 가게] 표를 또 붙이지 않는다(한 줄 절약). 이름에 없으면 붙인다. 확인 화면에는 항상 붙는다 */
+    return `<button type="button" class="bm-menu-card sr-row" data-act="pick" data-src="${src}" data-idx="${idx}">
+      ${photo(...imgOf(m), "bm-menu-card__photo sr-row__photo")}
+      <span class="bm-menu-card__text sr-row__text"><span class="bm-menu-card__name">${esc(m.name)}</span>
+        <span class="bm-price">${won(m.price)}</span>
+        <span class="sr-row__store"><span class="bm-sub">${esc(store)}</span>${m.restaurant && m.restaurant.is_demo && !/데모/.test(store) ? demoBadge(m.restaurant) : ""}</span></span>
+      ${ic("chevron-right").replace('class="bm-icon"', 'class="bm-icon bm-menu-card__chev"')}
+      ${m.reason ? `<span class="bm-sub sr-reason sr-row__reason">${ic(/★|별점|좋아했/.test(m.reason) ? "star" : "check")}<span>${esc(m.reason)}</span></span>` : ""}</button>`;
   }
   function activeNotice(o) {
     const waiting = o.status === "awaiting_approval" || o.status === "awaiting_payment";
@@ -140,7 +145,6 @@
       const c = lim.value.status.block_code;
       h += notice("warning", "alert", BLOCK_TEXT[c] || lim.value.message || "지금은 주문할 수 없어요.", `${who()}께 물어봐 주세요.`);
     }
-    if (S.link && S.link.monitoring_notice) h += notice("demo", "eye", `${ga(who())} 주문 내역을 볼 수 있어요`, "");
     const pr = S.pending.find((x) => !S.later.has(String(x.order_id)));
     if (pr) h += notice("", "star", `방금 드신 ${pr.name || "음식"} 어떠셨어요?`, "", `<button type="button" class="bm-btn bm-btn--block" data-act="go" data-to="rate/${esc(pr.order_id)}">별점 주기</button>`);
     if (reco.status === "rejected") { if (reco.reason.status === 401) throw reco.reason; return h + errorHtml(reco.reason); }
@@ -151,12 +155,14 @@
         <p class="bm-state__title">지금은 주문할 수 있는 음식이 없어요</p><p class="bm-state__desc">${esc(who())}께 도움을 요청해 보세요.</p>
         <button type="button" class="bm-btn bm-btn--primary" data-act="help">도움 요청</button></div>`;
     }
-    if (S.reco.health_note) h += `<p class="bm-sub">${esc(S.reco.health_note)}</p>`;
     h += `<div class="sr-section">${cards.map((m, i) => menuCard(m, "cards", i)).join("")}</div>`;
     const more = (S.reco.more || []).filter((m) => m.price != null);
     h += '<div class="sr-section">';
     h += more.length ? '<button type="button" class="bm-btn bm-btn--block" data-act="go" data-to="more">다른 메뉴 보기</button>' : '<p class="bm-sub">더 보여 드릴 메뉴가 없어요.</p>';
     h += '<button type="button" class="bm-btn bm-btn--block" data-act="go" data-to="recent">최근에 먹은 것</button></div>';
+    /* D36: 안내(보호자가 볼 수 있음·건강 기준 안내)는 메뉴 3줄 아래로 */
+    if (S.reco.health_note) h += `<p class="bm-sub">${esc(S.reco.health_note)}</p>`;
+    if (S.link && S.link.monitoring_notice) h += notice("demo", "eye", `${ga(who())} 주문 내역을 볼 수 있어요`, "");
     if (S.reco.disclaimer) h += `<p class="bm-photo-credit">${esc(S.reco.disclaimer)}</p>`;
     h += '<p class="bm-photo-credit">음식 사진은 예시예요. 실제 가게 음식 사진이 아니에요.</p>';
     return h;
@@ -170,12 +176,13 @@
     if (!more.length) return h + `<div class="bm-state"><img class="bm-state__art" src="/shared/illust/empty.svg" alt="" width="240" height="180"><p class="bm-state__title">더 보여 드릴 메뉴가 없어요</p><button type="button" class="bm-btn bm-btn--primary" data-act="go" data-to="home">처음으로</button></div>`;
     const at = Math.min(S.moreAt, Math.floor((more.length - 1) / 3) * 3);
     const page = more.slice(at, at + 3);
-    h += `<p class="bm-key sr-pos">메뉴 ${more.length}개 중 ${at + 1}~${at + page.length}번째예요</p>`;
+    /* D36: 3줄을 제목 바로 아래에 두고, 몇 번째인지·마지막 안내는 [앞 메뉴][다음 메뉴] 아래로 */
     h += `<div class="sr-section">${page.map((m, i) => menuCard(m, "more", at + i)).join("")}</div>`;
-    if (at + 3 >= more.length) h += notice("", "info", "이게 마지막 메뉴예요", "");
-    h += `<div class="bm-actions bm-actions--row">
+    h += `<div class="bm-actions bm-actions--row sr-pager">
       <button type="button" class="bm-btn" data-act="more-page" data-v="-3" ${at === 0 ? "disabled" : ""}>${ic("arrow-left")}앞 메뉴</button>
       <button type="button" class="bm-btn" data-act="more-page" data-v="3" ${at + 3 >= more.length ? "disabled" : ""}>다음 메뉴${ic("arrow-right")}</button></div>`;
+    h += `<p class="bm-key sr-pos">메뉴 ${more.length}개 중 ${at + 1}~${at + page.length}번째예요</p>`;
+    if (at + 3 >= more.length) h += notice("", "info", "이게 마지막 메뉴예요", "");
     return h;
   }
 
@@ -199,7 +206,7 @@
     h += `<button type="button" class="bm-btn bm-btn--primary bm-btn--lg bm-btn--block" data-act="order" ${canOrder ? "" : "disabled"}>${needAp ? `${esc(who())}께 물어보고 주문하기` : "주문하기"}</button>`;
     if (needAp) {
       const rs = lim.approval_reasons || [];
-      const why = rs.includes("over_limit") ? "정해 둔 금액보다 많아요." : rs.includes("threshold") ? "정해 둔 금액 이상이에요." : rs.includes("payment_request") ? `${ga(who())} 직접 결제해요.` : "";
+      const why = rs.includes("over_limit") ? "정해 둔 금액보다 많아요." : rs.includes("threshold") ? "정해 둔 금액 이상이에요." : rs.includes("payment_request") ? `${ga(who())} 직접 결제해요.` : rs.includes("same_item_qty") ? "같은 음식을 여러 개 시키려고 해요." : "";
       h += notice("warning", "alert", `${who()}께 허락을 구할게요`, `${why ? why + " " : ""}${ga(who())} 허락하면 주문이 들어가요.`);
     }
     ((c.checks && c.checks.warnings) || []).forEach((w) => { if (w && w.message) h += notice("", "info", w.message, ""); });

@@ -272,6 +272,11 @@
    "detail": "daily 40000 per_order 20000"
   },
   {
+   "step": "한도: '같은 메뉴 …(개)' 입력 칸(D34)",
+   "ok": true,
+   "detail": "서버 필드 있음 3"
+  },
+  {
    "step": "어르신 글자 크기 대신 바꾸기",
    "ok": true,
    "detail": "1.25"
@@ -294,7 +299,7 @@
   {
    "step": "아이 허용 음식 저장(허용 메뉴 탭)",
    "ok": true,
-   "detail": "고를 수 있는 메뉴 12, 저장된 6"
+   "detail": "고를 수 있는 메뉴 10, 저장된 6"
   },
   {
    "step": "아이 알레르기 저장(확인 시트 거침)",
@@ -319,7 +324,7 @@
   {
    "step": "승인 → 결제 또는 주문 화면",
    "ok": true,
-   "detail": "#/order/ord_CaLgndzsFcaxv92k"
+   "detail": "#/order/ord_pNNvxhg2eWT6cBMY"
   },
   {
    "step": "어르신 도움 요청 → 보호자 홈에 보임",
@@ -344,7 +349,7 @@
   {
    "step": "어르신 대신 주문 넣기",
    "ok": true,
-   "detail": "#/pay/ord_PmWEwLOPVayxEsD9 "
+   "detail": "#/pay/ord_PMeoG9aMpAQlAZXA "
   },
   {
    "step": "지출 탭: 숫자 타일",

@@ -165,7 +165,7 @@ def test_guardian_cart_for_member_and_roles(api, pay):
     assert s.get(f"/api/cart?for_user_id={g.user_id}").status_code == 404
     # 아이는 보기·한 번 누르기만(D30, T036 — 허용 메뉴가 아니면 409), 담기는 403. 가게·운영자는 쓸 수 없다(D23, T-1)
     assert kid.ok("GET", "/api/cart")["cart"]["items"] == []
-    assert err(kid.post("/api/cart/quick", json={"menu_id": mid})) == "menu_not_allowed"
+    assert err(kid.post("/api/cart/quick", json={"menu_id": mid})) == "child_menu_not_set"     # D35: 보호자가 아직 하나도 안 고름
     assert err(kid.post("/api/cart/items", json={"menu_id": mid, "quantity": 1})) == "forbidden_role"
     assert api.merchant().get("/api/cart").status_code == 403
     assert api.anon().get("/api/cart").status_code == 401

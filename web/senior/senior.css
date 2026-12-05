@@ -21,3 +21,32 @@
 .sr-rate-btn { justify-content: flex-start; gap: var(--bm-space-3); text-align: left; }
 .sr-stars { display: inline-flex; gap: 2px; color: var(--bm-c-line-strong); }
 .sr-stars > .is-on { color: var(--bm-c-brand-text); }
+/* D36 줄형 메뉴(홈·다른 메뉴): 왼쪽 사진 96px, 이름 28px, 가격, 가게, 오른쪽 화살표, 맨 아래 추천 이유 한 줄.
+   390×844 에서 머리줄·제목·3줄·[도움 요청][말하기]가 한 화면에 들어가도록 세로 여백을 줄였다(글자 22px↑·터치 60px↑는 그대로). */
+.sr-row {
+  display: grid; grid-template-columns: var(--bm-thumb) minmax(0, 1fr) auto; grid-template-areas: "photo text chev" "why why why";
+  align-items: center; column-gap: var(--bm-space-2); row-gap: 2px;
+}
+[data-mode="senior"] .sr-row { padding: 6px 6px 6px 6px; }
+.sr-row > .sr-row__photo { grid-area: photo; align-self: start; }
+.sr-row > .sr-row__text { grid-area: text; gap: 0; }
+.sr-row .bm-menu-card__name { letter-spacing: -0.02em; }
+.sr-row > .bm-menu-card__chev { grid-area: chev; width: 24px; height: 24px; }
+.sr-row .bm-price { line-height: var(--bm-lh-tight); }
+.sr-row__store { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--bm-space-2); line-height: var(--bm-lh-tight); }
+.sr-row__store > .bm-badge { padding-block: 0; }
+.sr-row > .sr-row__reason { grid-area: why; display: flex; align-items: flex-start; padding-left: 2px; line-height: var(--bm-lh-tight); }
+.sr-row__reason > .bm-icon { flex: none; margin-top: .15em; }
+/* 홈·다른 메뉴: 제목 위 여백과 제목·줄 사이를 줄인다 */
+.sr-main--list { gap: var(--bm-space-3); padding-top: var(--bm-space-2); }
+.sr-main--list .sr-section + .sr-section { margin-top: var(--bm-space-3); }
+.sr-main--list .sr-pos { line-height: var(--bm-lh-tight); }
+.sr-main--list .sr-pager { margin-top: var(--bm-space-3); }   /* 메뉴 줄과 버튼 사이 24px(A08) = 틈 12 + 12 */
+.sr-main--list > .bm-notice + .sr-section { margin-top: var(--bm-space-3); }   /* 알림 속 버튼과 첫 줄 사이도 24px 이상 */
+/* 키가 낮은 화면(360×640 등, A10): 사진 72px·이름 26px(A01 핵심 문구 하한)·추천 이유 숨김으로 3번째 줄 이름까지 첫 화면에 */
+@media (max-height: 700px) {
+  .sr-row { grid-template-columns: 72px minmax(0, 1fr) auto; }
+  .sr-row > .sr-row__photo { width: 72px; height: 72px; }
+  .sr-row .bm-menu-card__name { font-size: calc(1.625rem * var(--font-scale)); }
+  .sr-row > .sr-row__reason { display: none; }
+}

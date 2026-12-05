@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+import inspect
 import json
 import logging
 from dataclasses import dataclass, field
@@ -53,6 +54,7 @@ MESSAGES = {
     "outside_allowed_hours": "지금은 주문할 수 있는 시간이 아니에요",
     "restaurant_not_allowed": "보호자가 허용한 가게가 아니에요",
     "menu_not_allowed": "보호자가 허용한 메뉴가 아니에요",
+    "child_menu_not_set": "보호자가 아직 음식을 골라 주지 않았어요",
     "limit_per_order_exceeded": "한 번에 주문할 수 있는 금액을 넘었어요",
     "limit_daily_exceeded": "오늘 주문할 수 있는 금액을 넘었어요",
     "limit_weekly_exceeded": "이번 주 주문할 수 있는 금액을 넘었어요",
@@ -92,14 +94,25 @@ def require_payment_modules():
     return mods
 
 
-def limit_preview(conn, *, user_id: int, placed_by_user_id: int, restaurant_id: int, menu_ids, total_amount: int) -> dict | None:
-    """limits.preview 를 부르고 화면용 LimitPreview 모양으로 바꾼다. 결제 쪽이 없거나 실패하면 None(주문 때 다시 검사한다)."""
+def _accepts_menu_qty(fn) -> bool:
+    """계약 3.1 의 preview 는 menu_qty 를 모를 수 있다(테스트 대역 등). 받는 경우에만 넘긴다."""
+    try:
+        return "menu_qty" in inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        return False
+
+
+def limit_preview(conn, *, user_id: int, placed_by_user_id: int, restaurant_id: int, menu_ids, total_amount: int,
+                  menu_qty: dict | None = None) -> dict | None:
+    """limits.preview 를 부르고 화면용 LimitPreview 모양으로 바꾼다. 결제 쪽이 없거나 실패하면 None(주문 때 다시 검사한다).
+    menu_qty = {menu_id: 수량}(D34 같은 메뉴 개수). 없으면 메뉴마다 1개로 본다."""
     mods = payment_modules()
     if mods is None:
         return None
     try:
+        kw = {"menu_qty": menu_qty} if (menu_qty and _accepts_menu_qty(mods[0].preview)) else {}
         p = mods[0].preview(conn, user_id=user_id, placed_by_user_id=placed_by_user_id, restaurant_id=restaurant_id,
-                            menu_ids=list(menu_ids), total_amount=total_amount)
+                            menu_ids=list(menu_ids), total_amount=total_amount, **kw)
     except Exception:            # preview 는 던지지 않는 약속(계약 3.1). 어겨도 장바구니 화면은 보여 준다
         log.exception("limits.preview 실패")
         return None
@@ -122,21 +135,27 @@ def allowed_menu_ids(conn, user_id: int, restaurant_id: int | None = None):
 
 
 def member_allowed_menu_ids(conn, user_id: int, role: str, restaurant_id: int | None = None):
-    """받는 사람이 고를 수 있는 메뉴 id 집합(D30·D31). 제한 없음은 None, 결제 쪽이 없으면 'unavailable'.
-    아이는 보호자가 고른 메뉴만: 허용 목록 모드가 아니어도 limit_allowed_menus 줄(빼는 메뉴 제외)만 허용한다(고른 것이 없으면 빈 집합)."""
+    """받는 사람이 고를 수 있는 메뉴 id 집합(D30·D31·D35). 제한 없음은 None, 결제 쪽이 없으면 'unavailable'.
+    아이는 limits.allowed_menu_ids 가 모드와 상관없이 (고른 메뉴 − 빼는 메뉴)를 준다(고른 것이 없으면 빈 집합).
+    결제 쪽이 없을 때도 아이는 같은 표를 직접 읽어 좁힌다(아이에게 '제한 없음'이 되지 않게)."""
     allowed = allowed_menu_ids(conn, user_id, restaurant_id)
-    if role != "child" or allowed == "unavailable":
+    if role != "child" or allowed not in (None, "unavailable"):
         return allowed
-    excluded = {r[0] for r in conn.execute("SELECT menu_id FROM limit_excluded_menus WHERE member_user_id = ?", (user_id,))}
-    if allowed is not None and (not excluded or _menus_mode(conn, user_id) == "allowlist"):
-        return allowed                       # 허용 목록 모드(빼는 메뉴는 이미 빠짐)
-    # 모드 'all': 아이는 그래도 보호자가 고른 줄만(빼는 메뉴만 있는 경우 limits 는 '전체 − 빼는 메뉴'를 주므로 여기서 다시 좁힌다)
     sql = "SELECT a.menu_id FROM limit_allowed_menus a JOIN menus m ON m.id = a.menu_id WHERE a.member_user_id = ?"
     params: list = [user_id]
     if restaurant_id is not None:
         sql += " AND m.restaurant_id = ?"
         params.append(restaurant_id)
+    excluded = {r[0] for r in conn.execute("SELECT menu_id FROM limit_excluded_menus WHERE member_user_id = ?", (user_id,))}
     return {r[0] for r in conn.execute(sql, params)} - excluded
+
+
+def child_menu_block(conn, user_id: int, menu_ids) -> str | None:
+    """D35 아이 메뉴 검사: 고른 메뉴가 하나도 없으면 child_menu_not_set, 고른 메뉴 밖이면 menu_not_allowed, 괜찮으면 None."""
+    allowed = member_allowed_menu_ids(conn, user_id, "child")
+    if not allowed:
+        return "child_menu_not_set"
+    return None if set(menu_ids) <= allowed else "menu_not_allowed"
 
 
 def _menus_mode(conn, user_id: int) -> str:
@@ -463,6 +482,14 @@ class Evaluation:
     def menu_ids(self) -> tuple:
         return tuple(l["menu_id"] for l in self.lines)
 
+    @property
+    def menu_qty(self) -> dict:
+        """{menu_id: 수량 합}(옵션이 달라 줄이 나뉘어도 같은 메뉴면 더한다, D34)."""
+        out: dict = {}
+        for l in self.lines:
+            out[l["menu_id"]] = out.get(l["menu_id"], 0) + int(l["quantity"])
+        return out
+
 
 def evaluate(conn, spec: Spec, *, with_preview: bool = True) -> Evaluation:
     subj = load_subject(conn, spec.for_user_id)
@@ -532,17 +559,17 @@ def evaluate(conn, spec: Spec, *, with_preview: bool = True) -> Evaluation:
             ev.problems.append(problem("below_minimum", shortfall=int(r["min_order_amount"] or 0) - ev.amounts["items_amount"]))
         if ev.amounts["total_amount"] <= 0:
             ev.problems.append(problem("amount_invalid"))
-    # 아이는 보호자가 고른 메뉴만(D30). 결제 쪽 한도 검사(menus_mode)와 별개로 여기서도 막는다
-    if subj.role == "child" and ev.lines:
-        allowed = member_allowed_menu_ids(conn, subj.user_id, "child")
-        if allowed != "unavailable" and not set(ev.menu_ids) <= (allowed or set()):
-            ev.problems.append(problem("menu_not_allowed"))
+    # 아이는 보호자가 고른 메뉴만(D30·D35, menus_mode 와 상관없이). 결제 쪽 한도 검사와 별개로 여기서도 막는다
+    if subj.role == "child" and spec.items:
+        code = child_menu_block(conn, subj.user_id, [it["menu_id"] for it in spec.items])
+        if code:
+            ev.problems.append(problem(code))
     # 어르신·아동은 진행 중 주문이 있으면 새 주문 불가(기존 규칙 D5)
     if subj.role in ("senior", "child") and has_active_order(conn, subj.user_id):
         ev.problems.append(problem("order_in_progress"))
     if with_preview and ev.lines and ev.amounts["total_amount"] > 0:
         ev.limit = limit_preview(conn, user_id=subj.user_id, placed_by_user_id=spec.user_id, restaurant_id=r["id"],
-                                 menu_ids=ev.menu_ids, total_amount=ev.amounts["total_amount"])
+                                 menu_ids=ev.menu_ids, total_amount=ev.amounts["total_amount"], menu_qty=ev.menu_qty)
         if ev.limit and not ev.limit["allowed"] and ev.limit.get("block_code"):
             ev.problems.append(problem(ev.limit["block_code"]))
     return ev
@@ -613,7 +640,11 @@ def _strict_menu(conn, menu_id: int, subj: Subject, *, check_allowlist: bool) ->
         code = "restaurant_not_orderable"      # 담기 API 의 코드 목록(11.1)에 맞춘다. 장바구니 checks 에는 restaurant_closed 로 보인다
     if code:
         raise_problem(problem(code))
-    if check_allowlist:
+    if subj.role == "child":                   # D35: 아이는 담기·간편 주문 모두 고른 메뉴만(check_allowlist 와 상관없이)
+        code = child_menu_block(conn, subj.user_id, [m["id"]])
+        if code:
+            raise_problem(problem(code))
+    elif check_allowlist:
         allowed = member_allowed_menu_ids(conn, subj.user_id, subj.role, m["restaurant_id"])
         if allowed not in (None, "unavailable") and m["id"] not in allowed:
             raise_problem(problem("menu_not_allowed"))

@@ -80,9 +80,11 @@ def serialize(conn, o, *, short: bool = False) -> dict:
         "approval": None, "payment": None, "delivery": None, "review_id": None,
         "history": order_status.history(conn, o["id"]),
     })
-    a = conn.execute("SELECT public_id, status, expires_at FROM approval_requests WHERE order_id = ? ORDER BY id DESC LIMIT 1", (o["id"],)).fetchone()
+    a = conn.execute("SELECT public_id, status, expires_at, reasons_json FROM approval_requests WHERE order_id = ? ORDER BY id DESC LIMIT 1",
+                     (o["id"],)).fetchone()
     if a:
-        out["approval"] = {"id": a["public_id"], "status": a["status"], "expires_at": a["expires_at"]}
+        out["approval"] = {"id": a["public_id"], "status": a["status"], "expires_at": a["expires_at"],
+                           "reasons": json.loads(a["reasons_json"] or "[]")}      # T039: 승인 사유(same_item_qty 등)
     p = conn.execute("SELECT public_id, status FROM payments WHERE order_id = ? ORDER BY id DESC LIMIT 1", (o["id"],)).fetchone()
     if p:
         out["payment"] = {"id": p["public_id"], "status": p["status"], "next_action": _payment_next_action(p["status"])}

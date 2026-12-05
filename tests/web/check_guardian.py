@@ -110,6 +110,10 @@ with sync_playwright() as p:
     pg.locator("form[data-form=limits] [type=submit]").click(); pg.wait_for_timeout(1500)
     lim = call(pg, "GET", f"/api/family/members/{senior['id']}/limits")["data"]["limits"]
     step("한도 저장(PUT limits)", lim.get("daily_max") == 40000 and lim.get("per_order_max") == 20000, f"daily {lim.get('daily_max')} per_order {lim.get('per_order_max')}")
+    # D34(T040): 같은 메뉴 개수 입력 — 서버가 필드를 주면 켜진 칸, 아니면 '준비 중'(꺼진 칸). 흐름 전체는 check_d34.py
+    sq = pg.locator("#lm-same_item_qty_threshold")
+    step("한도: '같은 메뉴 …(개)' 입력 칸(D34)", sq.count() == 1 and sq.is_disabled() == ("same_item_qty_threshold" not in lim),
+         f"서버 필드 {'있음 ' + str(lim.get('same_item_qty_threshold')) if 'same_item_qty_threshold' in lim else '없음(준비 중 표시)'}")
     # 화면 설정
     g(pg, f"#/member/{senior['id']}?tab=screen"); measure(pg, "screen")
     pg.locator("[data-act=seg][data-k=font_scale][data-v='1.25']").click(); pg.wait_for_timeout(1000)

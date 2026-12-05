@@ -300,7 +300,7 @@ export function guardianRoutes(S) {
         const [prof, hc] = await Promise.all([settle(api("GET", `/api/profile?for_user_id=${uid}`)), settle(api("GET", "/api/health-conditions"))]);
         c.state.prof = prof; c.state.hc = hc;
       }
-      if (t === "menus") c.state.menus = await settle(loadAllowable(uid));
+      if (t === "menus") c.state.menus = await settle(c.state.m.member_role === "child" ? loadChildCandidates(c.state.m, uid) : loadAllowable(uid));
       if (t === "screen") { const [o, s] = await Promise.all([api("GET", "/api/ui-settings/options"), settle(api("GET", `/api/family/members/${p.id}/ui-settings`))]); c.state.opt = o.options; c.state.ui = s; }
       if (t === "memory") c.state.mem = await settle(api("GET", `/api/memory?for_user_id=${uid}&limit=30`));
     },
@@ -502,6 +502,7 @@ export function guardianRoutes(S) {
       <form class="bm-stack" data-form="limits" novalidate><h2 class="bm-h2">한도 정하기</h2>
         ${num("per_order_max", "한 번 주문 한도", "한 번에 이 금액까지")}${num("daily_max", "하루 한도", "")}${num("weekly_max", "한 주 한도", "월요일 0시에 새로 시작해요")}${num("monthly_max", "한 달 한도", "")}
         ${num("approval_threshold", "이 금액 넘으면 내 승인 받기", "비우면 금액으로는 승인을 묻지 않아요")}
+        ${sameQty(L)}
         <fieldset class="bm-fieldset bm-stack bm-stack--tight"><legend class="bm-label">한도를 넘으면</legend>
           <label class="bm-check"><input type="radio" name="over_limit_action" value="request_approval" ${L.over_limit_action !== "block" ? raw("checked") : ""}><span class="bm-check__box"></span><span>내게 승인 요청 보내기(기본)</span></label>
           <label class="bm-check"><input type="radio" name="over_limit_action" value="block" ${L.over_limit_action === "block" ? raw("checked") : ""}><span class="bm-check__box"></span><span>막기</span></label></fieldset>
@@ -525,6 +526,14 @@ export function guardianRoutes(S) {
           : html`<p class="bm-sub">동의하지 않으면 주문마다 내가 결제창에서 직접 결제해요.</p><button type="button" class="bm-btn" data-act="storedOn">무인 결제 동의하기</button>`}</section>
       <section class="bm-stack bm-stack--tight"><h2 class="bm-h3">결제 권한</h2>${L.payment_revoked_at ? notice("danger", "결제 권한을 해제했어요", kst(L.payment_revoked_at)) : html`<button type="button" class="bm-btn bm-btn--danger" data-act="revoke">결제 권한 해제</button>`}</section>`;
   }
+  // D34: 같은 메뉴 개수 기준(이번 주문 + 최근 60분). 판단은 서버가 한다.
+  function sameQty(L) {
+    const ready = Object.prototype.hasOwnProperty.call(L, "same_item_qty_threshold");
+    const v = L.same_item_qty_threshold;
+    return html`<div class="bm-field" data-field="same_item_qty_threshold"><label class="bm-label" for="lm-same_item_qty_threshold">같은 메뉴를 이만큼 넘게 시키면 내 승인 받기 (개)</label>
+      <input class="bm-input" id="lm-same_item_qty_threshold" name="same_item_qty_threshold" type="number" inputmode="numeric" min="2" max="20" step="1" value="${v == null ? "" : v}" placeholder="비우면 끄기" ${ready ? "" : raw("disabled")}>
+      <p class="bm-hint">${ready ? "이번 주문과 최근 1시간 안에 시킨 같은 메뉴를 합쳐 이 개수 이상이면 내게 물어봐요. 2~20개, 비우면 끄기." : "이 설정은 아직 준비 중이에요."}</p></div>`;
+  }
   async function saveLimits(f, c) {
     const fd = new FormData(f); const L = c.state.lim.data.limits;
     const n = (k) => { const v = (fd.get(k) || "").trim(); return v === "" ? null : Math.round(Number(v)); };
@@ -536,6 +545,9 @@ export function guardianRoutes(S) {
       const a = vals[order[i][0]], b = vals[order[j][0]];
       if (a != null && b != null && a > b && !errs[order[i][0]]) errs[order[i][0]] = `${order[i][1]} 금액이 ${order[j][1]} 금액보다 커요. 다시 적어 주세요.`;
     }
+    const sqReady = Object.prototype.hasOwnProperty.call(L, "same_item_qty_threshold");
+    const sq = sqReady ? n("same_item_qty_threshold") : undefined;
+    if (sq != null && (isNaN(sq) || sq < 2 || sq > 20)) errs.same_item_qty_threshold = "2부터 20까지의 개수로 적어 주세요. 끄려면 비워 두세요.";
     let hours = null;
     if (fd.get("hours_on")) {
       const days = fd.getAll("day").map(Number);
@@ -547,6 +559,7 @@ export function guardianRoutes(S) {
     clearFieldErrors(f);
     const body = {};
     Object.entries(vals).forEach(([k, v]) => { if (v !== L[k]) body[k] = v; });
+    if (sqReady && sq !== (L.same_item_qty_threshold ?? null)) body.same_item_qty_threshold = sq;
     if (fd.get("over_limit_action") !== L.over_limit_action) body.over_limit_action = fd.get("over_limit_action");
     if (!apLocked(L) && !!fd.get("each_approval") !== !!L[apKey(L)]) body[apKey(L)] = !!fd.get("each_approval");
     if (f.querySelector("[name=auto_approve_within_limits]") && !!fd.get("auto_approve_within_limits") !== !!L.auto_approve_within_limits) body.auto_approve_within_limits = !!fd.get("auto_approve_within_limits");
@@ -619,11 +632,36 @@ export function guardianRoutes(S) {
       else if (err.fields) showFieldErrors(f, err.fields); else toast(errMsg(err));
     }
   }
+  /* D35: 아이 메뉴 후보는 서버가 확인된 정보만 준다(설명·알레르기 출처·nutrition null, selectable). 서버가 아직 없으면 예전 방식 */
+  async function loadChildCandidates(m, uid) {
+    let d;
+    try { d = await api("GET", `/api/family/members/${m.id}/limits/menu-candidates`); }
+    catch (err) { if (err.status === 404) return loadAllowable(uid); throw err; }
+    const by = new Map();
+    for (const mn of d.menus || []) {
+      if (!by.has(mn.restaurant_id)) by.set(mn.restaurant_id, { restaurant: { id: mn.restaurant_id, name: mn.restaurant_name, is_demo: mn.is_demo }, menus: [] });
+      by.get(mn.restaurant_id).menus.push(mn.selectable === false && !mn.allergy_check ? { ...mn, allergen_status: "unknown" } : mn);
+    }
+    return [...by.values()];
+  }
   async function loadAllowable(uid) {
     const rs = (await api("GET", "/api/restaurants?limit=50")).restaurants || [];
     const ok = rs.filter((r) => !["candidate", "contacted", "onboarding"].includes(r.status)).slice(0, 6);
     const det = await Promise.all(ok.map((r) => settle(api("GET", `/api/restaurants/${r.id}?for_user_id=${uid}`))));
     return det.filter((d) => d.ok).map((d) => d.data);
+  }
+  /* D35: 아이 메뉴 고르기에는 확인된 정보만 — 설명, 알레르기(가게가 알린 목록과 그 출처), 영양은 출처 있는 자료가 있을 때만 */
+  function childMenuInfo(mn) {
+    const src = mn.allergen_source || mn.allergens_source || (mn.source && mn.source.url ? (mn.source.type === "demo" ? "데모 자료" : "가게 자료") : null);
+    const srcTxt = typeof src === "string" ? src : src && (src.label || src.type || src.url) || "";
+    const alg = mn.allergen_status === "declared"
+      ? (mn.allergens && mn.allergens.length ? `알레르기 재료: ${mn.allergens.join(", ")}` : "알레르기 재료: 표시된 것 없음") + (srcTxt ? ` · 출처: ${srcTxt}` : "")
+      : "알레르기 정보: 가게가 알려 주지 않았어요";
+    const n = mn.nutrition, nSrc = n && (n.source || n.source_url);
+    const nut = n && nSrc && (n.sugar_g != null || n.fat_g != null)
+      ? `영양(출처: ${typeof nSrc === "string" ? nSrc : nSrc.url || ""}): ${n.sugar_g != null ? `당류 ${n.sugar_g}g` : ""}${n.sugar_g != null && n.fat_g != null ? " · " : ""}${n.fat_g != null ? `지방 ${n.fat_g}g` : ""}`
+      : "영양 정보는 아직 가게에서 받지 못했어요";
+    return html`${mn.description ? html`<span class="bm-caption" style="display:block">${mn.description}</span>` : ""}<span class="bm-caption" style="display:block" data-info="allergen">${alg}</span><span class="bm-caption" style="display:block" data-info="nutrition">${nut}</span>`;
   }
   /* 허용 메뉴(D31): 아이는 고른 음식만, 어르신은 "모든 메뉴(빼는 메뉴 고르기)" 또는 "고른 메뉴만" */
   function allowMenus(c) {
@@ -636,11 +674,12 @@ export function guardianRoutes(S) {
     const groups = (name, picked, disableBlocked) => ms.data.map((d) => html`<fieldset class="bm-fieldset bm-stack bm-stack--tight"><legend class="bm-h3">${d.restaurant.name} ${d.restaurant.is_demo ? badge("demo", "데모 가게") : ""}</legend>
         ${(d.menus || []).map((mn) => {
           const blocked = disableBlocked && blockedOf(mn);
-          return html`<label class="bm-check"><input type="checkbox" name="${name}" value="${mn.id}" ${picked.includes(mn.id) && !blocked ? raw("checked") : ""} ${blocked ? raw("disabled") : ""}><span class="bm-check__box"></span><span class="bm-grow">${mn.name} <span class="bm-sub">${mn.price == null ? "" : won(mn.price)}</span></span>
+          return html`<label class="bm-check"><input type="checkbox" name="${name}" value="${mn.id}" ${picked.includes(mn.id) && !blocked ? raw("checked") : ""} ${blocked ? raw("disabled") : ""}><span class="bm-check__box"></span><span class="bm-grow">${mn.name} <span class="bm-sub">${mn.price == null ? "" : won(mn.price)}</span>${child ? childMenuInfo(mn) : ""}</span>
             ${blocked ? html`<span class="bm-caption">${mn.allergy_check && mn.allergy_check.result === "blocked" ? "알레르기 재료 있음 — 고를 수 없어요" : "정보 없음 — 고를 수 없어요"}</span>` : ""}</label>`;
         })}</fieldset>`);
     return html`<section class="bm-stack bm-stack--tight"><h2 class="bm-h2">${child ? "아이가 고를 수 있는 음식" : "어르신께 추천할 메뉴"}</h2>
-      <p class="bm-sub">${child ? "고른 음식만 아이 화면에 그림으로 보여요. 알레르기 정보가 없는 메뉴는 고를 수 없어요." : "어르신 추천은 건강·알레르기 기준을 먼저 지키고, 그 안에서 여기서 정한 대로 보여요."}</p>
+      ${child ? notice("", "미리 고른 메뉴만 아이가 주문할 수 있어요", "아이 건강(당류·지방 등)과 알레르기를 생각해 보호자가 고른 메뉴만 아이 화면에 그림으로 보여요. 하나도 고르지 않으면 아이는 주문할 수 없어요.") : ""}
+      <p class="bm-sub">${child ? "알레르기 정보가 없는 메뉴는 고를 수 없어요. 메뉴 설명과 알레르기는 가게가 알려 준 것만 보여요." : "어르신 추천은 건강·알레르기 기준을 먼저 지키고, 그 안에서 여기서 정한 대로 보여요."}</p>
       ${child ? "" : html`<fieldset class="bm-fieldset bm-stack bm-stack--tight"><legend class="bm-sr-only">메뉴 범위</legend>
         <label class="bm-check"><input type="radio" name="menus_mode" value="all" data-change="menumode" ${!listMode ? raw("checked") : ""}><span class="bm-check__box"></span><span>모든 메뉴(빼는 메뉴만 고르기)</span></label>
         <label class="bm-check"><input type="radio" name="menus_mode" value="allowlist" data-change="menumode" ${listMode ? raw("checked") : ""}><span class="bm-check__box"></span><span>고른 메뉴만</span></label></fieldset>`}

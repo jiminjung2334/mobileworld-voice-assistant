@@ -48,7 +48,7 @@ def test_outside_allowed_menu_rejected(api):
     assert kid.post("/api/cart/quick", json={"menu_id": ok_menu, "quantity": 2}).status_code == 400
     # 허용 메뉴를 하나도 안 골랐으면 아무것도 주문할 수 없다
     fam2, g2, kid2 = _kid(api, allowed=[], daily_max=20000)
-    assert err(kid2.post("/api/cart/quick", json={"menu_id": ok_menu})) == "menu_not_allowed"
+    assert err(kid2.post("/api/cart/quick", json={"menu_id": ok_menu})) == "child_menu_not_set"     # D35 새 코드
     assert kid2.ok("GET", "/api/recommendations")["cards"] == []
 
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""어르신 화면(web/senior/) 브라우저 점검 — T031, frontend-engineer.
+"""어르신 화면(web/senior/) 브라우저 점검 — T031, frontend-engineer. T042(D36): 홈·다른 메뉴 3줄 첫 화면 검사 추가.
 
 접근성 문서(docs/05_accessibility_requirements.md 6장) C1~C20 중 화면 단위 항목을 실제 렌더 결과로 잰다.
 먼저 서버를 띄운다:  scripts/run_dev.sh 8664
@@ -163,6 +163,51 @@ def shot(page, name):
     shots.append(os.path.relpath(p, os.path.join(os.path.dirname(__file__), "..", "..")))
 
 
+D36_JS = r"""
+() => { const R = (el) => { if (!el) return null; const b = el.getBoundingClientRect(); return { top: Math.round(b.top), bottom: Math.round(b.bottom), h: Math.round(b.height) }; };
+  const vis = (el) => el && el.getBoundingClientRect().height > 0;
+  const rows = [...document.querySelectorAll('main .bm-menu-card[data-act="pick"]')].filter(vis);
+  const dock = document.querySelector('.bm-dock');
+  return { vw: innerWidth, vh: innerHeight, scrollY: Math.round(scrollY), dockTop: dock ? Math.round(dock.getBoundingClientRect().top) : innerHeight,
+    topbar: R(document.querySelector('.bm-topbar')), h1: R(document.querySelector('main h1')),
+    rows: rows.map(r => ({ ...R(r), nameBottom: R(r.querySelector('.bm-menu-card__name')).bottom, name: r.querySelector('.bm-menu-card__name').textContent.trim(),
+                           photoW: Math.round(r.querySelector('.bm-photo').getBoundingClientRect().width), nameFs: parseFloat(getComputedStyle(r.querySelector('.bm-menu-card__name')).fontSize),
+                           reasonLines: (() => { const e = r.querySelector('.sr-row__reason > span'); if (!e || !vis(e)) return 0; return Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight)); })() })),
+    help: R(document.querySelector('[data-nav="help"]')), voice: R(document.querySelector('[data-nav="voice"]')) }; }
+"""
+
+
+def d36_check(page, scene, need_full=True):
+    """D36: 390×844 에서 머리줄·제목·메뉴 3줄·[도움 요청][말하기]가 스크롤 없이 첫 화면 안(bottom ≤ 화면 높이).
+    메뉴 줄은 아래 고정 도움 줄에 가리지 않아야 하므로 bottom ≤ 도움 줄 top 으로 잰다(더 엄격).
+    need_full=False(360×640, A10): 3번째 줄 이름 아래 끝 ≤ 도움 줄 top 이면 통과."""
+    page.evaluate("window.scrollTo(0, 0)"); page.wait_for_timeout(120)
+    d = page.evaluate(D36_JS)
+    rows = d["rows"]; vh = d["vh"]; dt = d["dockTop"]
+    memo = (f"{d['vw']}×{vh} 줄 {len(rows)}개 bottom {[r['bottom'] for r in rows]} 이름 bottom {[r['nameBottom'] for r in rows]} "
+            f"사진 {[r['photoW'] for r in rows]}px 이름 {[r['nameFs'] for r in rows]}px 이유 줄 수 {[r['reasonLines'] for r in rows]} / 도움 줄 top {dt}, "
+            f"도움 요청 bottom {d['help'] and d['help']['bottom']}, 말하기 bottom {d['voice'] and d['voice']['bottom']}, 제목 bottom {d['h1'] and d['h1']['bottom']}")
+    if need_full:
+        ok = (len(rows) == 3 and all(r["bottom"] <= dt for r in rows) and all(r["bottom"] <= vh for r in rows)
+              and d["help"] and d["voice"] and d["help"]["bottom"] <= vh and d["voice"]["bottom"] <= vh
+              and d["topbar"]["top"] >= 0 and d["h1"]["bottom"] <= rows[0]["top"])
+    else:
+        ok = len(rows) == 3 and rows[2]["nameBottom"] <= dt and d["help"]["bottom"] <= vh and d["voice"]["bottom"] <= vh
+    rec("D36", scene, bool(ok), memo)
+    return d
+
+
+def shot_view(page, fname):
+    """D36 캡처: 전체 페이지가 아니라 첫 화면(뷰포트)만."""
+    if not args.shots:
+        return
+    os.makedirs(SHOT_DIR, exist_ok=True)
+    p = os.path.join(SHOT_DIR, fname)
+    page.evaluate("window.scrollTo(0, 0)"); page.wait_for_timeout(120)
+    page.screenshot(path=p, full_page=False)
+    shots.append(os.path.relpath(p, os.path.join(os.path.dirname(__file__), "..", "..")))
+
+
 def new_ctx(browser, w=390, h=844):
     ctx = browser.new_context(viewport={"width": w, "height": h}, device_scale_factor=1, locale="ko-KR")
     return ctx
@@ -223,6 +268,16 @@ def main():
         st = page.locator("main").inner_text()
         rec("흐름", "A 홈(실제 API, 없으면 준비 중)", "준비 중" in st or "오늘 뭐 드실래요" in st, st.replace("\n", " ")[:80])
         measure(page, "A 홈", menu_screen=True); shot(page, "home_real")
+        # D36: 실제 추천 3줄이 첫 화면 안에(390×844), 360×640 에서는 3번째 줄 이름까지
+        if page.locator('.bm-menu-card[data-act="pick"]').count():
+            d36_check(page, "A 홈(실제) 390×844"); shot_view(page, "v6_d36_senior_home.png")
+            page.set_viewport_size({"width": 360, "height": 640}); page.wait_for_timeout(200)
+            d36_check(page, "A 홈(실제) 360×640 — 3번째 줄 이름까지", need_full=False); shot_view(page, "v6_d36_senior_home_360.png")
+            d360 = page.evaluate(D36_JS)
+            say(f"  D36 360×640: 3번째 줄 전체 보임 {d360['rows'][2]['bottom'] <= d360['dockTop']} (bottom {d360['rows'][2]['bottom']} / 도움 줄 top {d360['dockTop']})")
+            page.set_viewport_size({"width": 390, "height": 844}); page.wait_for_timeout(200)
+        else:
+            rec("D36", "A 홈(실제)", False, "추천 줄이 없어 잴 수 없음: " + st.replace("\n", " ")[:60])
         # 설정
         page.get_by_role("button", name="설정").click(); page.wait_for_selector("text=글자 크기")
         measure(page, "A 설정", settings_screen=True); shot(page, "settings")
@@ -419,17 +474,21 @@ def main():
             page.set_viewport_size({"width": w, "height": hgt})
             page.goto(BASE + "/senior/#home"); page.wait_for_selector(".bm-menu-card")
             measure(page, f"B 홈 {w}", menu_screen=True)
+            d36_check(page, f"B 홈(모의, 별점 이유 포함) {w}×{hgt}", need_full=(w, hgt) == (390, 844))
         page.set_viewport_size({"width": 390, "height": 844}); shot(page, "home_mock")
         rs = page.locator(".bm-menu-card .sr-reason")
         rec("흐름", "B 추천 카드에 서버 reason 표시(별점 이유 포함)", rs.count() == 3 and "★4.6, 12명" in page.locator(".sr-section").first.inner_text(), f"이유 줄 {rs.count()}")
         page.goto(BASE + "/senior/#more"); page.wait_for_selector("text=다른 메뉴예요")
         measure(page, "B 다른 메뉴", menu_screen=True); shot(page, "more_mock")
+        d36_check(page, "B 다른 메뉴 390×844")
+        if args.shots: shot_view(page, "v6_d36_senior_more.png")
         # 확인 화면 360×640 (C10, C14)
         page.set_viewport_size({"width": 360, "height": 640})
         page.goto(BASE + "/senior/#home"); page.wait_for_selector(".bm-menu-card")
         page.locator(".bm-menu-card").first.click(); page.wait_for_selector("text=이대로 주문할까요?")
         measure(page, "B 확인 360×640", check_primary=True)
         page.set_viewport_size({"width": 390, "height": 844}); shot(page, "confirm_mock")
+        measure(page, "B 확인 390×844", check_primary=True)
         if not args.no_c11:
             before_url, before_txt = page.url, page.locator("main").inner_text()
             page.wait_for_timeout(60000)
@@ -496,7 +555,7 @@ def main():
         verdict = "PASS" if not bad else "FAIL"; total[verdict] += 1
         say(f"{cid:5s} {verdict}  ({len(rows) - len(bad)}/{len(rows)} 장면)")
         for sc, ok, memo in rows:
-            if not ok or cid in ("흐름", "C14", "C10", "C11", "C12", "C13", "C18", "C20", "C2"):
+            if not ok or cid in ("흐름", "D36", "C14", "C10", "C11", "C12", "C13", "C18", "C20", "C2"):
                 say(f"        {'ok ' if ok else 'NG '} {sc}: {memo}")
     say("보류(수동): C4(글자 간격 읽기 편함), C6(포커스 윤곽선 3:1 — 토큰 값으로만 확인), A13·A14·A18·A19 쉬운 말 — 사람 확인 필요. 사람 평가 아님(AI·자동 점검).")
     say(f"요약: 점검 묶음 PASS {total['PASS']} / FAIL {total['FAIL']}" + (f", 캡처 {len(shots)}장: {shots}" if shots else ""))

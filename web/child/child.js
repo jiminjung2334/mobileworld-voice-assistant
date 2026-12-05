@@ -33,19 +33,21 @@
     failed: () => ["이번에는 못 먹게 됐어요. 다른 걸 골라요.", "이번에는 음식이 오지 못해요. 다른 음식을 골라 볼 수 있어요."],
     test: () => ["이건 연습이에요. 진짜 음식은 안 와요.", "테스트 주문이에요. 실제 음식은 배달되지 않아요."],
     trouble: () => ["잠깐 문제가 생겼어요. 보호자님께 알려 주세요.", "잠깐 문제가 생겼어요. 보호자님께 알려 주세요."],
+    /* D35: 보호자가 고른 메뉴가 없으면 주문할 수 없다 */
+    no_menu: () => [`${ga(parent())} 먹을 음식을 골라 주면 고를 수 있어요.`, `${ga(parent())} 먹을 수 있는 메뉴를 골라 주면 주문할 수 있어요.`],
   };
   const H1 = { sent: "보냈어요", asking: "물어보고 있어요", approved: "좋대요!", ordered: "좋아요!", rejected: "다음에 먹어요", expired: "다음에 해요",
-               limit: "오늘은 여기까지", closed_time: "쉬는 시간", sold_out: "다른 걸 골라요", canceled: "그만했어요", failed: "다음에 먹어요", trouble: "잠깐만요" };
+               limit: "오늘은 여기까지", no_menu: "아직 고를 음식이 없어요", closed_time: "쉬는 시간", sold_out: "다른 걸 골라요", canceled: "그만했어요", failed: "다음에 먹어요", trouble: "잠깐만요" };
   const t = (k) => (T[k] || T.trouble)()[S.pre ? 0 : 1];
   /* 서버 오류 코드 → 아동 문구 열쇠. 알레르기·건강·가격 문제는 아이에게 "다른 걸 골라요"로만 보인다(계약 11절 끝) */
   const CODE_KEY = { menu_not_allowed: "sold_out", outside_allowed_hours: "closed_time", closed_time: "closed_time", payment_paused: "closed_time", payment_revoked: "closed_time",
                      no_payer: "closed_time", restaurant_closed: "closed_time", restaurant_not_orderable: "sold_out", restaurant_not_allowed: "sold_out",
                      limit_per_order_exceeded: "limit", limit_daily_exceeded: "limit", limit_weekly_exceeded: "limit", limit_monthly_exceeded: "limit", limit: "limit",
                      sold_out: "sold_out", menu_unavailable: "sold_out", price_unknown: "sold_out", allergy_blocked: "sold_out", allergy_unknown: "sold_out",
-                     health_blocked: "sold_out", re_request_too_soon: "sent" };
+                     health_blocked: "sold_out", re_request_too_soon: "sent", child_menu_not_set: "no_menu" };
   const keyOf = (code) => (code ? CODE_KEY[code] || (T[code] && code !== "test" ? code : null) : null);
   const ART = { sent: "sent", asking: "sent", approved: "approved", ordered: "approved", rejected: "choose", expired: "choose", sold_out: "choose", canceled: "choose",
-                failed: "choose", limit: "rest", closed_time: "rest", trouble: "error" };
+                failed: "choose", no_menu: "empty", limit: "rest", closed_time: "rest", trouble: "error" };
   const DONE = ["delivered", "picked_up"];
 
   const listenBtn = '<button type="button" class="bm-listen" data-act="listen">' + ic("speaker") + "다시 듣기</button>";
@@ -71,7 +73,7 @@
   const restName = (m) => (m && ((m.restaurant && m.restaurant.name) || m.restaurant_name)) || "";
   const loadingHtml = () => '<div class="bm-loading" role="status"><span class="bm-spinner" aria-hidden="true"></span>불러오는 중이에요</div>';
   /* 서버가 아직 아이 역할에 열지 않은 API(404·501·역할 403)는 "준비 중"으로 보인다 */
-  const preparing = (e) => e && (e.status === 404 || e.status === 501 || (e.status === 403 && e.code !== "link_not_active"));
+  const preparing = (e) => e && (e.status === 404 || e.status === 501 || (e.status === 403 && e.code !== "link_not_active" && !keyOf(e.code)));
   function errorHtml(e) {
     if (preparing(e)) return head("아직 준비 중이에요") + state("empty", "아직 준비 중이에요", "조금 뒤에 다시 해요.", '<button type="button" class="bm-btn bm-btn--primary" data-act="retry">다시 해 보기</button>');
     return head(H1.trouble) + state("error", t("trouble"), "", '<button type="button" class="bm-btn bm-btn--primary" data-act="retry">다시 해 보기</button>');
@@ -129,14 +131,12 @@
   async function screenPick() {
     await loadCards();
     const r = S.info || {};
-    if (r.orderable_now === false || (!S.cards.length && keyOf(r.message_key))) {
-      const k = keyOf(r.message_key) || "closed_time";
+    /* 고를 음식이 없거나 지금 주문할 수 없을 때. 서버가 이유(message_key·zero_result_reason)를 주면 그 문구,
+       이유 없이 비어 있으면 D35: 보호자가 아직 메뉴를 고르지 않은 것(child_menu_not_set 와 같은 안내) */
+    if (r.orderable_now === false || !S.cards.length) {
+      const k = keyOf(r.message_key) || keyOf(S.zero) || (!S.cards.length ? "no_menu" : "closed_time");
+      if (k === "no_menu") return head(H1.no_menu) + pendingBtn() + state("empty", t("no_menu"), S.pre ? "" : `${parent()}에게 먹을 음식을 골라 달라고 말해 봐요.`) + stopBtn();
       return head(H1[k] || t(k)) + pendingBtn() + state(ART[k] || "rest", t(k), "") + stopBtn();
-    }
-    if (!S.cards.length) {
-      const k = keyOf(S.zero);
-      if (k) return head(H1[k]) + pendingBtn() + state(ART[k] || "rest", t(k), "") + stopBtn();
-      return head("아직 고른 음식이 없어요") + pendingBtn() + state("empty", "아직 고른 음식이 없어요", r.empty_message || `${parent()}에게 먹을 음식을 골라 달라고 해요.`) + stopBtn();
     }
     const per = S.pre ? 4 : 6, pages = Math.ceil(S.cards.length / per);
     S.page = Math.min(S.page, pages - 1);
@@ -269,6 +269,7 @@
   const failTo = (e) => {
     if (e.status === 401) return;
     if (preparing(e)) { $main.innerHTML = withWatch(errorHtml(e)); return; }
+    if (e.code === "child_menu_not_set") return go("end", "no_menu");
     go("end", (e.status === 409 && (keyOf(e.message_key) || keyOf(e.code))) || (e.status === 409 ? "sold_out" : "trouble"));
   };
   const dropPending = (id) => { S.pending = S.pending.filter((x) => String(x.order_id) !== String(id)); };

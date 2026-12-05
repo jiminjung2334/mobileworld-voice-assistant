@@ -13,7 +13,8 @@
   금액 한도(건당·하루·주·월) 초과는 over_limit_action 이 block 이면 차단, 기본(request_approval)이면 승인 요청.
 - 승인 이유(D30 — 12/5 부터 미취학 '항상 승인'을 대체): child_always(아이에게 보호자가 '주문마다 내 허락 받기'를 켰을 때)
   / threshold(기준 금액 이상, 어르신의 '주문마다 허락 받기' 포함)
-  / over_limit / payment_request(무인 결제를 쓸 수 없어 보호자가 직접 결제).
+  / over_limit / payment_request(무인 결제를 쓸 수 없어 보호자가 직접 결제)
+  / same_item_qty(D34: 같은 메뉴 개수 = 이번 주문 수량 + 최근 60분 안 그 구성원 주문 수량 ≥ same_item_qty_threshold).
 - **열린 결정 1(이 담당이 확정)**: 한도를 한 번도 정하지 않은 어르신은 금액 한도 없음으로 본다(주문을 막지 않는다).
   다만 무인 결제 동의가 없으면 payment_request 승인이 필요하므로 보호자 확인 없이 결제되지는 않는다.
 - 사용액 = 기간(한국 시간, 주문 요청 시각 기준) 안 예약 중 held·captured 의 (금액 − 환불액). 환불은 주문한 날의 한도를 되살린다(D18).
@@ -21,6 +22,7 @@
 from __future__ import annotations
 
 import json
+from collections import Counter
 from datetime import datetime, timedelta
 
 from ..core import access, clock, errors, runtime_settings
@@ -34,6 +36,7 @@ BLOCK_MESSAGES = {
     "outside_allowed_hours": "지금은 주문할 수 있는 시간이 아니에요",
     "restaurant_not_allowed": "보호자가 고른 가게가 아니에요",
     "menu_not_allowed": "보호자가 고른 음식이 아니에요",
+    "child_menu_not_set": "보호자가 아직 음식을 골라 주지 않았어요",
     "limit_per_order_exceeded": "한 번에 쓸 수 있는 금액을 넘었어요",
     "limit_daily_exceeded": "오늘 쓸 수 있는 금액을 넘었어요",
     "limit_weekly_exceeded": "이번 주에 쓸 수 있는 금액을 넘었어요",
@@ -41,6 +44,11 @@ BLOCK_MESSAGES = {
     "re_request_too_soon": "조금 뒤에 다시 부탁해 주세요",
 }
 PERIODS = ("daily", "weekly", "monthly")
+SAME_ITEM_DEFAULT = 3                 # D34 기본 기준(마이그레이션 120 의 DEFAULT 와 같다)
+SAME_ITEM_MIN, SAME_ITEM_MAX = 2, 20
+SAME_ITEM_WINDOW_MIN = 60
+# 같은 메뉴 개수에서 빼는 주문 상태(취소·결제 실패·가게 거절·승인 거절·승인 만료)
+SAME_ITEM_EXCLUDED_STATUSES = ("canceled", "payment_failed", "store_rejected", "approval_rejected", "approval_expired")
 
 
 # ---------------------------------------------------------------------------- 설정 읽기
@@ -55,7 +63,8 @@ def settings_row(conn, member_user_id: int) -> dict:
              "approval_threshold": None, "always_require_approval": 0, "auto_approve_within_limits": 0,
              "over_limit_action": "request_approval", "allowed_hours_json": None, "restaurants_mode": "all", "menus_mode": "all",
              "paused": 0, "payment_revoked_at": None, "approval_ttl_min": runtime_settings.get(conn, "approval_ttl_min"),
-             "re_request_wait_min": 0, "week_start": runtime_settings.get(conn, "week_start"), "updated_at": None}
+             "re_request_wait_min": 0, "week_start": runtime_settings.get(conn, "week_start"), "updated_at": None,
+             "same_item_qty_threshold": SAME_ITEM_DEFAULT}
     d["exists"] = r is not None
     d["preschool"] = bool(u and u["role"] == "child" and u["child_age_band"] == "preschool")
     d["is_child"] = bool(u and u["role"] == "child")
@@ -77,12 +86,24 @@ def excluded_menu_set(conn, member_user_id: int) -> set:
     return {r[0] for r in conn.execute("SELECT menu_id FROM limit_excluded_menus WHERE member_user_id = ?", (member_user_id,))}
 
 
+def is_child(conn, user_id: int) -> bool:
+    u = conn.execute("SELECT role FROM users WHERE id = ?", (user_id,)).fetchone()
+    return bool(u and u["role"] == "child")
+
+
+def child_menu_set(conn, user_id: int) -> set:
+    """D35: 아이가 고를 수 있는 메뉴 = 보호자가 고른 limit_allowed_menus 줄 − 빼는 메뉴(menus_mode 와 상관없이)."""
+    return set(allowed_menu_list(conn, user_id)) - excluded_menu_set(conn, user_id)
+
+
 def allowed_menu_ids(conn, user_id: int, restaurant_id: int | None = None) -> set | None:
     """보호자가 허용한 메뉴 id 집합. 제한이 없으면 None(계약 3.1).
-    허용 목록 모드면 (허용 목록 − 빼는 메뉴), 모드가 'all' 인데 빼는 메뉴가 있으면 (전체 메뉴 − 빼는 메뉴)."""
+    아이(D35)는 모드와 상관없이 항상 (고른 메뉴 − 빼는 메뉴) — 고른 것이 없으면 빈 집합(None 이 아니다).
+    어르신: 허용 목록 모드면 (허용 목록 − 빼는 메뉴), 모드가 'all' 인데 빼는 메뉴가 있으면 (전체 메뉴 − 빼는 메뉴)."""
     r = conn.execute("SELECT menus_mode FROM spending_limits WHERE member_user_id = ?", (user_id,)).fetchone()
     excluded = excluded_menu_set(conn, user_id)
-    if not r or r[0] != "allowlist":
+    child = is_child(conn, user_id)
+    if not child and (not r or r[0] != "allowlist"):
         if not excluded:
             return None
         sql, params = "SELECT id FROM menus WHERE deleted_at IS NULL", []
@@ -201,8 +222,52 @@ def stored_method_token(conn, guardian_user_id: int, member_user_id: int) -> str
     return r["method_token"]
 
 
+def _qty_map(menu_ids, menu_qty) -> dict:
+    """{menu_id: 수량}. menu_qty 가 없으면 menu_ids 에 나온 횟수(예전 호출부는 메뉴마다 1개로 본다)."""
+    if menu_qty:
+        out: dict = {}
+        for k, v in dict(menu_qty).items():
+            out[int(k)] = out.get(int(k), 0) + int(v)
+        return out
+    return dict(Counter(int(m) for m in (menu_ids or ()) if m is not None))
+
+
+def order_menu_qty(conn, order_id: int) -> dict:
+    """주문 줄(order_items)의 메뉴별 수량 합."""
+    return {r[0]: int(r[1]) for r in conn.execute(
+        "SELECT menu_id, sum(quantity) FROM order_items WHERE order_id = ? AND menu_id IS NOT NULL GROUP BY menu_id", (order_id,))}
+
+
+def recent_menu_qty(conn, member_user_id: int, menu_ids, *, now: datetime | None = None,
+                    exclude_order_id: int | None = None) -> dict:
+    """최근 60분 안(주문 만든 시각 기준) 그 구성원 주문의 메뉴별 수량. 취소·실패·거절·만료 주문은 뺀다(D34).
+    보호자가 대신 넣은 주문도 그 구성원이 받는 음식이므로 센다."""
+    ids = [int(m) for m in dict.fromkeys(menu_ids or ()) if m is not None]
+    if not ids:
+        return {}
+    since = clock.iso((now or clock.now()) - timedelta(minutes=SAME_ITEM_WINDOW_MIN))
+    sql = (f"""SELECT oi.menu_id, sum(oi.quantity) FROM order_items oi JOIN orders o ON o.id = oi.order_id
+              WHERE o.user_id = ? AND o.created_at >= ? AND o.status NOT IN ({','.join('?' * len(SAME_ITEM_EXCLUDED_STATUSES))})
+              AND oi.menu_id IN ({','.join('?' * len(ids))})""")
+    params: list = [member_user_id, since, *SAME_ITEM_EXCLUDED_STATUSES, *ids]
+    if exclude_order_id is not None:
+        sql += " AND o.id <> ?"
+        params.append(exclude_order_id)
+    sql += " GROUP BY oi.menu_id"
+    return {r[0]: int(r[1]) for r in conn.execute(sql, params)}
+
+
+def same_item_over(conn, member_user_id: int, threshold, qty: dict, *, now: datetime | None = None,
+                   exclude_order_id: int | None = None) -> list[int]:
+    """기준 이상이 된 메뉴 id 목록(D34). threshold 가 None 이면 끔 → []."""
+    if threshold is None or not qty:
+        return []
+    recent = recent_menu_qty(conn, member_user_id, list(qty), now=now, exclude_order_id=exclude_order_id)
+    return sorted(m for m, q in qty.items() if q + recent.get(m, 0) >= int(threshold))
+
+
 def _evaluate(conn, *, user_id: int, placed_by_user_id: int, restaurant_id: int, menu_ids, total_amount: int,
-              exclude_order_id: int | None = None) -> dict:
+              exclude_order_id: int | None = None, menu_qty: dict | None = None) -> dict:
     """판단만 한다(쓰지 않는다). {'block': code|None, 'payer', 'family_id', 'mode', 'reasons', 'remaining', 'member', 'over_limit'}"""
     now = clock.now()
     u = conn.execute("SELECT role FROM users WHERE id = ?", (user_id,)).fetchone()
@@ -247,6 +312,10 @@ def _evaluate(conn, *, user_id: int, placed_by_user_id: int, restaurant_id: int,
         out["block"] = "outside_allowed_hours"
     elif s["restaurants_mode"] == "allowlist" and restaurant_id not in allowed_restaurant_set(conn, user_id):
         out["block"] = "restaurant_not_allowed"
+    elif s["is_child"] and not child_menu_set(conn, user_id):
+        out["block"] = "child_menu_not_set"              # D35: 보호자가 아직 하나도 고르지 않음
+    elif s["is_child"] and not set(menu_ids or ()) <= child_menu_set(conn, user_id):
+        out["block"] = "menu_not_allowed"                # D35: 아이는 모드('all' 포함)와 상관없이 고른 메뉴만
     elif s["menus_mode"] == "allowlist" and not set(menu_ids or ()) <= set(allowed_menu_list(conn, user_id)):
         out["block"] = "menu_not_allowed"
     elif set(menu_ids or ()) & excluded_menu_set(conn, user_id):
@@ -271,6 +340,10 @@ def _evaluate(conn, *, user_id: int, placed_by_user_id: int, restaurant_id: int,
         out["reasons"].append("threshold")
     if s["approval_threshold"] is not None and total_amount >= s["approval_threshold"] and "threshold" not in out["reasons"]:
         out["reasons"].append("threshold")
+    # D34: 같은 메뉴 여러 개(이번 주문 + 최근 60분)
+    if same_item_over(conn, user_id, s.get("same_item_qty_threshold"), _qty_map(menu_ids, menu_qty), now=now,
+                      exclude_order_id=exclude_order_id):
+        out["reasons"].append("same_item_qty")
     if stored_method_token(conn, payer, user_id):
         out["mode"] = "stored_method"
     else:
@@ -278,11 +351,13 @@ def _evaluate(conn, *, user_id: int, placed_by_user_id: int, restaurant_id: int,
     return out
 
 
-def preview(conn, *, user_id: int, placed_by_user_id: int, restaurant_id: int, menu_ids, total_amount: int) -> LimitPreview:
-    """읽기만. 던지지 않는다(문제가 생기면 allowed=False 가 아니라 판단 불가로 requires_approval=True)."""
+def preview(conn, *, user_id: int, placed_by_user_id: int, restaurant_id: int, menu_ids, total_amount: int,
+            menu_qty: dict | None = None) -> LimitPreview:
+    """읽기만. 던지지 않는다(문제가 생기면 allowed=False 가 아니라 판단 불가로 requires_approval=True).
+    menu_qty({menu_id: 수량}, D34)를 주지 않으면 menu_ids 에 나온 횟수를 수량으로 본다."""
     try:
         e = _evaluate(conn, user_id=user_id, placed_by_user_id=placed_by_user_id, restaurant_id=restaurant_id,
-                      menu_ids=menu_ids, total_amount=int(total_amount))
+                      menu_ids=menu_ids, total_amount=int(total_amount), menu_qty=menu_qty)
     except Exception:
         return LimitPreview(False, None, True, (), None, None, None)
     return LimitPreview(allowed=e["block"] is None, block_code=e["block"], requires_approval=bool(e["reasons"]),
@@ -307,7 +382,12 @@ def check_and_reserve(conn, draft: OrderDraft) -> LimitDecision:
     from . import payments as _payments
     _payments.remember_db(conn)
     e = _evaluate(conn, user_id=draft.user_id, placed_by_user_id=draft.placed_by_user_id, restaurant_id=draft.restaurant_id,
-                  menu_ids=draft.menu_ids, total_amount=int(draft.total_amount), exclude_order_id=draft.order_id)
+                  menu_ids=draft.menu_ids, total_amount=int(draft.total_amount), exclude_order_id=draft.order_id,
+                  menu_qty=order_menu_qty(conn, draft.order_id) or None)     # D34: 수량은 방금 넣은 주문 줄에서
+    if e["block"] == "child_menu_not_set":
+        # core/contracts.LIMIT_BLOCK_CODES 에 아직 없는 코드(D35) — 같은 409 모양으로 던진다(change_requests 에 추가 요청)
+        raise errors.ApiError(409, "child_menu_not_set", BLOCK_MESSAGES["child_menu_not_set"],
+                              extra={"message_key": child_message_key("child_menu_not_set")})
     if e["block"]:
         raise LimitBlocked(e["block"], BLOCK_MESSAGES[e["block"]], extra={"message_key": child_message_key(e["block"])})
     if e["payer"] is None or draft.total_amount <= 0:
@@ -332,7 +412,7 @@ def check_and_reserve(conn, draft: OrderDraft) -> LimitDecision:
 
 def child_message_key(code: str | None) -> str | None:
     return {"payment_paused": "closed_time", "payment_revoked": "closed_time", "outside_allowed_hours": "closed_time",
-            "re_request_too_soon": "sent"}.get(code or "", "limit" if (code or "").startswith("limit_") else None)
+            "re_request_too_soon": "sent", "child_menu_not_set": "menu_not_set"}.get(code or "", "limit" if (code or "").startswith("limit_") else None)
 
 
 # ---------------------------------------------------------------------------- 예약 바꾸기(결제·승인 쪽이 부른다)
@@ -402,8 +482,86 @@ def settings_view(conn, member) -> dict:
             "restaurants_mode": s["restaurants_mode"], "allowed_restaurant_ids": sorted(allowed_restaurant_set(conn, member["user_id"])),
             "menus_mode": s["menus_mode"], "allowed_menu_ids": allowed_menu_list(conn, member["user_id"]),
             "excluded_menu_ids": sorted(excluded_menu_set(conn, member["user_id"])),
+            "allowed_menus": allowed_menus_detail(conn, member["user_id"]),
+            "child_menu_set": (bool(child_menu_set(conn, member["user_id"])) if s["is_child"] else None),
             "paused": bool(s["paused"]), "payment_revoked_at": s["payment_revoked_at"], "approval_ttl_min": int(s["approval_ttl_min"]),
-            "re_request_wait_min": int(s["re_request_wait_min"]), "week_start": int(s["week_start"]), "updated_at": s["updated_at"]}
+            "re_request_wait_min": int(s["re_request_wait_min"]), "week_start": int(s["week_start"]),
+            "same_item_qty_threshold": s.get("same_item_qty_threshold"), "updated_at": s["updated_at"]}
+
+
+NUTRITION_NOTE = "당류·지방 등 영양 수치는 출처 있는 자료가 없어 보여 드리지 않아요(영양 정보 없음)"
+CHOICE_RESTAURANT_STATUSES = ("partner", "demo")      # 제휴 전(candidate 등)은 주문 불가라 후보에서 뺀다(D26)
+
+
+def _menu_choice(conn, m, r, *, allergies: list, child: bool) -> dict:
+    """보호자가 메뉴를 고를 때 보는 메뉴 하나(D35). 확인된 정보만: 설명·알레르기 표시와 그 출처.
+    nutrition 은 항상 null — 당류·지방 수치는 출처 있는 자료가 없어 지어내지 않는다."""
+    from ..domain import safety
+    allergens = None if m["allergen_status"] == "unknown" else (json.loads(m["allergens_json"] or "[]") or [])
+    chk = safety.allergy_check(allergens, allergies)
+    reason = None
+    if chk["result"] == "blocked":
+        reason = "allergy_blocked"
+    elif not safety.orderable_for(chk["result"], has_allergies=bool(allergies), is_child=child):
+        reason = "allergy_unknown"
+    src = None
+    if allergens is not None:
+        src = {"kind": "demo_data" if r["status"] == "demo" else "store_declared",
+               "label": "데모 가게의 예시 표시(실제 가게 아님)" if r["status"] == "demo" else "가게가 입력한 알레르기 표시",
+               "url": m["source_url"], "verified_date": m["verified_date"]}
+    return {"id": m["id"], "name": m["name"], "restaurant_id": r["id"], "restaurant_name": r["name"], "is_demo": r["status"] == "demo",
+            "price": m["price"], "description": m["description"], "allergens": allergens, "allergen_status": m["allergen_status"],
+            "allergen_source": src, "allergy_check": chk, "selectable": reason is None, "not_selectable_reason": reason,
+            "image_url": m["image_path"], "image_is_example": bool(m["image_is_example"]),
+            "nutrition": None, "nutrition_note": NUTRITION_NOTE}
+
+
+def _member_allergies(conn, user_id: int) -> list:
+    from . import catalog
+    return catalog.subject_context(conn, user_id).allergies
+
+
+def allowed_menus_detail(conn, member_user_id: int) -> list[dict]:
+    """settings_view 의 allowed_menus: 고른 메뉴(정한 순서)의 확인된 정보."""
+    ids = allowed_menu_list(conn, member_user_id)
+    if not ids:
+        return []
+    allergies, child = _member_allergies(conn, member_user_id), is_child(conn, member_user_id)
+    rows = {m["id"]: m for m in conn.execute(f"SELECT * FROM menus WHERE id IN ({','.join('?' * len(ids))})", ids)}
+    rests: dict = {}
+    out = []
+    for mid in ids:
+        m = rows.get(mid)
+        if m is None:
+            continue
+        r = rests.get(m["restaurant_id"]) or conn.execute("SELECT * FROM restaurants WHERE id = ?", (m["restaurant_id"],)).fetchone()
+        rests[m["restaurant_id"]] = r
+        out.append(_menu_choice(conn, m, r, allergies=allergies, child=child))
+    return out
+
+
+def menu_candidates(conn, member) -> dict:
+    """GET /api/family/members/{member_id}/limits/menu-candidates (D35). 주문 가능한 가게(제휴·데모)의 판매 중 메뉴."""
+    uid = member["user_id"]
+    allergies, child = _member_allergies(conn, uid), is_child(conn, uid)
+    picked = set(allowed_menu_list(conn, uid))
+    excluded = excluded_menu_set(conn, uid)
+    rows = conn.execute(
+        f"""SELECT m.*, r.id AS r_id FROM menus m JOIN restaurants r ON r.id = m.restaurant_id
+            WHERE m.deleted_at IS NULL AND m.is_available = 1 AND m.price IS NOT NULL
+              AND r.status IN ({','.join('?' * len(CHOICE_RESTAURANT_STATUSES))})
+            ORDER BY r.status = 'demo', r.name, r.id, m.sort_order, m.id""", CHOICE_RESTAURANT_STATUSES).fetchall()
+    rests: dict = {}
+    menus = []
+    for m in rows:
+        r = rests.get(m["restaurant_id"]) or conn.execute("SELECT * FROM restaurants WHERE id = ?", (m["restaurant_id"],)).fetchone()
+        rests[m["restaurant_id"]] = r
+        d = _menu_choice(conn, m, r, allergies=allergies, child=child)
+        d["picked"] = m["id"] in picked
+        d["excluded"] = m["id"] in excluded
+        menus.append(d)
+    return {"member_id": member["id"], "member_user_id": uid, "is_child": child, "menus": menus, "nutrition_note": NUTRITION_NOTE,
+            "is_test": True}
 
 
 # ---------------------------------------------------------------------------- 설정 바꾸기(보호자)
@@ -412,7 +570,7 @@ MAX_MONEY = 10_000_000
 EDITABLE = MONEY_FIELDS + ("always_require_approval", "auto_approve_within_limits", "over_limit_action", "allowed_hours",
                            "restaurants_mode", "menus_mode", "allowed_restaurant_ids", "allowed_menu_ids", "excluded_menu_ids", "paused",
                            "require_approval_each_order",
-                           "payment_revoked_at", "approval_ttl_min", "re_request_wait_min", "week_start")
+                           "payment_revoked_at", "approval_ttl_min", "re_request_wait_min", "week_start", "same_item_qty_threshold")
 
 
 def _bad(field: str, msg: str = "값을 다시 확인해 주세요"):
@@ -495,6 +653,12 @@ def apply_changes(conn, actor, member, body: dict) -> list[str]:
             if not isinstance(v, int) or isinstance(v, bool) or not lo <= v <= hi:
                 raise _bad(k, f"{lo}~{hi} 사이로 넣어 주세요")
             sets[k] = v
+    if "same_item_qty_threshold" in body:              # D34: 정수 2~20 또는 null(끄기). 범위 밖은 422(T039 지시)
+        v = body["same_item_qty_threshold"]
+        if v is not None and (not isinstance(v, int) or isinstance(v, bool) or not SAME_ITEM_MIN <= v <= SAME_ITEM_MAX):
+            raise errors.ApiError(422, "invalid_limits", "한도 설정 값을 다시 확인해 주세요",
+                                  fields={"same_item_qty_threshold": f"{SAME_ITEM_MIN}~{SAME_ITEM_MAX}개 사이로 넣거나 비워 주세요"})
+        sets["same_item_qty_threshold"] = v
     if "payment_revoked_at" in body:
         if body["payment_revoked_at"] is not None:
             raise _bad("payment_revoked_at", "결제 권한 해제는 revoke-payment 로 해 주세요. 다시 켜려면 null 을 보내요")

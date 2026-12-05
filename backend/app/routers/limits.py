@@ -77,6 +77,12 @@ def put_menus(member_id: int, body: MenusIn, conn=Depends(deps.get_db), actor: A
     return {"limits": limits.settings_view(conn, m)}
 
 
+@router.get("/family/members/{member_id}/limits/menu-candidates")
+def menu_candidates(member_id: int, conn=Depends(deps.get_db), actor: Actor = Depends(guardian)):
+    """D35: 보호자가 구성원(특히 아이) 메뉴를 고를 때 보는 후보. 확인된 정보만, nutrition 은 null."""
+    return limits.menu_candidates(conn, _member(conn, actor, member_id, active=False))
+
+
 @router.put("/family/members/{member_id}/limits/allowed-restaurants")
 def put_restaurants(member_id: int, body: RestaurantsIn, conn=Depends(deps.get_db), actor: Actor = Depends(guardian)):
     m = _member(conn, actor, member_id, active=False)

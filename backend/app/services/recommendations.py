@@ -428,7 +428,8 @@ def _role(conn, user_id: int) -> str | None:
 
 
 def _allowed_for(conn, subject_user_id: int, restaurant_id: int | None, lim):
-    """④단계 허용 메뉴. 어르신·일반은 limits.allowed_menu_ids(허용 목록 또는 빼는 메뉴), 아이는 보호자가 고른 메뉴만(고른 게 없으면 빈 집합)."""
+    """④단계 허용 메뉴. 어르신·일반은 limits.allowed_menu_ids(허용 목록 또는 빼는 메뉴), 아이는 보호자가 고른 메뉴만
+    (D35: menus_mode 와 상관없이, 고른 게 없으면 빈 집합)."""
     if _role(conn, subject_user_id) == "child":
         from . import cart
         a = cart.member_allowed_menu_ids(conn, subject_user_id, "child", restaurant_id)
@@ -565,8 +566,13 @@ def recommend(conn, actor, for_user_id: int | None = None, *, restaurant_id: int
             m["_reason"] = child_reason(m)
     cards, more = ranked[:MAX_CARDS], (ranked[MAX_CARDS:MAX_CARDS + MAX_MORE] if include_more else [])
     log_id = write_log(conn, uid, actor.user_id, res, [m["id"] for m in cards + more], via=via)
+    zero = res["zero"]
+    if is_child and not cards:
+        from . import cart
+        if not cart.member_allowed_menu_ids(conn, uid, "child"):
+            zero = "child_menu_not_set"            # D35: 보호자가 아직 음식을 고르지 않음(아이 화면 문구는 프론트)
     return {"for_user_id": uid, "cards": [reco_menu(m) for m in cards], "more": [reco_menu(m) for m in more],
-            "health_note": health_note(res["conditions"]), "disclaimer": DISCLAIMER, "zero_result_reason": res["zero"],
+            "health_note": health_note(res["conditions"]), "disclaimer": DISCLAIMER, "zero_result_reason": zero,
             "log_id": log_id, "algorithm_version": ALGORITHM_VERSION}
 
 

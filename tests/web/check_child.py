@@ -89,7 +89,7 @@ def measure(page, scene, pre=True, expect_watch=True, pick_screen=False):
     rec("T-13 듣기 버튼·입력칸 없음", scene, m["listen"] >= 1 and m["inputs"] == 0, f"다시 듣기 {m['listen']}, 입력칸 {m['inputs']}")
     if expect_watch:
         rec("T-14 보호자가 볼 수 있음 표시", scene, m["watch"], "")
-    rec("T-15 '주문하기·결제' 없음 / 금액 없음", scene, not re.search(r"주문하기|결제", m["text"]) and not PRICE.search(m["text"]), f"금액 글자 {PRICE.findall(m['text'])}")
+    rec("T-15 '주문하기·결제' 없음 / 금액·한도 없음(D33·D35)", scene, not re.search(r"주문하기|결제|한도", m["text"]) and not PRICE.search(m["text"]), f"금액 글자 {PRICE.findall(m['text'])} 한도 글자 {re.findall(r'[^ ]*한도[^ ]*', m['text'])}")
     rec("T-16 테스트 표시", scene, "연습" in m["text"] or "테스트" in m["text"], "")
     return m
 
@@ -156,7 +156,7 @@ def main():
             page.goto(BASE + "/child/"); page.wait_for_load_state("networkidle"); page.wait_for_timeout(600)
             txt = page.locator("main").inner_text().replace("\n", " ")
             strip = page.locator("#teststrip").inner_text()
-            rec("흐름", f"A {name}({'미취학' if pre else '저학년'}) 첫 화면", any(k in txt for k in ("준비 중", "뭐 먹고 싶어요", "고른 음식", "물어보고", "좋아요", "좋대요", "맛이 어땠어요", "쉬는 시간")), txt[:70])
+            rec("흐름", f"A {name}({'미취학' if pre else '저학년'}) 첫 화면", any(k in txt for k in ("준비 중", "뭐 먹고 싶어요", "고른 음식", "고를 음식", "물어보고", "좋아요", "좋대요", "맛이 어땠어요", "쉬는 시간")), txt[:70])
             rec("흐름", f"A {name} 테스트 띠 문구", strip == ("이건 연습이에요. 진짜 음식은 안 와요." if pre else "테스트 주문이에요. 실제 음식은 배달되지 않아요."), strip)
             measure(page, f"A {name} 첫 화면", pre=pre); shot(page, f"real_{'pre' if pre else 'lower'}")
             cons = [c for c in store["console"] if "Failed to load resource" not in c]
@@ -353,7 +353,8 @@ def main():
             measure(page, f"B {name} 쉬는 시간", pre=pre); shot(page, f"rest_{tag}")
             S["menus"] = {"menus": [], "orderable_now": True, "is_test": True}; S["reco"] = {"cards": [], "more": []}
             page.goto(BASE + "/child/?r=empty#pick"); page.wait_for_selector(".bm-state__title")
-            rec("흐름", f"B {name} 허용 음식 없음", "아직 고른 음식이 없어요" in page.locator(".bm-state__title").inner_text(), "")
+            _t = page.locator(".bm-state__title").inner_text()
+            rec("흐름", f"B {name} 허용 음식 없음(D35: 골라 주면 주문할 수 있어요)", "골라 주면" in _t and "아직 고를 음식이 없어요" in page.locator("h1").inner_text(), _t)
             cons = [c for c in store["console"] if "Failed to load resource" not in c]
             other = [b for b in store["bad"] if not (b[0] == 404 and b[2].startswith("/api/")) and b[0] != 409]
             rec("C20 콘솔·응답", f"B {name}", not cons and not store["pageerror"] and not other, f"콘솔 {cons[:2]}, 페이지 오류 {store['pageerror'][:2]}, 4xx/5xx(의도한 409 제외) {other}")

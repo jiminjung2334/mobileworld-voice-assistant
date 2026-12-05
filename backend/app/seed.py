@@ -377,8 +377,8 @@ def _demo_member_settings(conn, guardian_id: int, fid: int, restaurant_id: int |
             continue
         if not conn.execute("SELECT 1 FROM spending_limits WHERE member_user_id = ?", (uid,)).fetchone():
             conn.execute("""INSERT INTO spending_limits(member_user_id, family_id, daily_max, menus_mode, always_require_approval,
-                            set_by_user_id, created_at, updated_at) VALUES (?,?,?,?,0,?,?,?)""",
-                         (uid, fid, cfg["daily_max"], cfg["menus_mode"], guardian_id, now, now))
+                            same_item_qty_threshold, set_by_user_id, created_at, updated_at) VALUES (?,?,?,?,0,?,?,?,?)""",
+                         (uid, fid, cfg["daily_max"], cfg["menus_mode"], cfg.get("same_item_qty_threshold", 3), guardian_id, now, now))
             for i, mname in enumerate(cfg.get("allowed", [])):
                 if mname in names:
                     conn.execute("INSERT OR IGNORE INTO limit_allowed_menus(member_user_id, menu_id, sort_order) VALUES (?,?,?)",
