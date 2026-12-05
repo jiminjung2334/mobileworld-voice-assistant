@@ -1,0 +1,10 @@
+/* 어린이 화면 배치만 정한다. 색·크기는 토큰(var(--bm-…))만 쓴다. */
+.ch-main { display: flex; flex-direction: column; gap: var(--bm-gap); padding-bottom: var(--bm-space-8); }
+.ch-main:focus { outline: none; }
+.ch-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--bm-gap-touch); }
+.ch-big-photo { width: 100%; aspect-ratio: 4 / 3; border-radius: var(--bm-radius-lg); }
+.ch-big-photo.bm-photo--placeholder .bm-icon { max-width: 120px; max-height: 120px; }
+.ch-stop { margin-top: var(--bm-space-6); }
+.ch-center { text-align: center; }
+/* 화면이 바뀔 때 제목으로 옮긴 포커스(화면낭독기용)는 테두리를 그리지 않는다. 누르는 요소의 포커스 표시는 그대로 */
+.ch-main h1[tabindex="-1"]:focus { outline: none; }

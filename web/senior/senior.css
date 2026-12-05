@@ -1,0 +1,18 @@
+/* 어르신 화면 배치만 정한다. 색·크기는 토큰(var(--bm-…))만 쓴다. */
+.sr-main { display: flex; flex-direction: column; gap: var(--bm-gap); padding-bottom: var(--bm-space-6); }
+.sr-main:focus { outline: none; }
+.sr-section { display: flex; flex-direction: column; gap: var(--bm-gap-touch); }
+.sr-section + .sr-section { margin-top: var(--bm-space-4); }
+.sr-card-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bm-space-2); }
+.sr-item { display: flex; align-items: center; gap: var(--bm-space-3); }
+.sr-item > .bm-photo { flex: none; width: var(--bm-thumb); height: var(--bm-thumb); border-radius: var(--bm-radius-sm); }
+.sr-item__text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.sr-pos { text-align: center; }
+.sr-settings-group { display: flex; flex-direction: column; gap: var(--bm-gap-touch); padding-top: var(--bm-space-6); }
+.sr-settings-group:first-of-type { padding-top: 0; }
+.sr-preview { padding: var(--bm-space-4); background: var(--bm-c-surface); border: 2px solid var(--bm-c-line); border-radius: var(--bm-radius); }
+.sr-credit { display: flex; flex-direction: column; gap: 4px; padding: var(--bm-space-3) 0; border-bottom: 2px solid var(--bm-c-line); word-break: break-all; }
+/* 360px 폭에서 로고와 머리줄 버튼이 한 줄에 들어가게(A10 첫 화면 공간) */
+.bm-topbar__actions .bm-btn { padding-inline: var(--bm-space-4); }
+/* 화면이 바뀔 때 제목으로 옮긴 포커스(화면낭독기용)는 테두리를 그리지 않는다. 누르는 요소의 포커스 표시는 그대로 */
+.sr-main h1[tabindex="-1"]:focus { outline: none; }

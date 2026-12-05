@@ -29,15 +29,15 @@
 - T020 | P2 | merchant-system-engineer | 안암 후보 데이터 확정·입점 계획 | DONE(음식점 29곳: 확인됨 19·부분확인 10, 메뉴 429행: 확인됨 271·부분확인 158) | 1 | data/anam_*_candidates.csv, docs/02_*.md
 
 ## 4차 (2026-12-05) — 병렬 개발 (계약 `docs/03_api_contract.md` 기준)
-- T021 | P3 | backend-engineer | 주소·음식점·메뉴·검색·즐겨찾기·리뷰 | DOING | 1 | 계약 9·10절
-- T022 | P3·P8 | backend-engineer | 장바구니·주문·아동 요청·쿠폰·문의 | DOING | 1 | 계약 11절
-- T023 | P3 | backend-engineer | 운영자 기능 | DOING | 1 | 계약 19절
-- T024 | P3 | merchant-system-engineer | 음식점 관리자 | DOING | 1 | 계약 12절
-- T025 | P4 | payment-engineer | 한도·승인·결제·환불·웹훅 | DOING | 1 | 계약 13·14절
-- T026 | P8 | delivery-integration-engineer | 테스트 배달 어댑터 | DOING | 1 | 계약 15절
-- T027 | P6 | personalization-engineer | 개인화·메모리·추천 | DOING | 1 | 계약 16절
-- T028 | P7 | privacy-security-engineer | 개인정보 기능·보안 점검 | DOING | 1 | 계약 17절
-- T029 | P6 | voice-lead | 음성 비서 연결 | DOING | 1 | 계약 18절
-- T030 | P3 | frontend-engineer | 첫 화면·일반·보호자 화면 | DOING | 1 | web/index, app, guardian
-- T031 | P5 | frontend-engineer | 고령자·아동 화면 | DOING | 1 | web/senior, child
-- T032 | P3 | frontend-engineer | 음식점·운영자 화면 | DOING | 1 | web/merchant, admin
+- T021 | P3 | backend-engineer | 주소·음식점·메뉴·검색·즐겨찾기·리뷰 | DONE(35 통과, 음식점 30곳 중 주문 가능 1곳=데모) | 1 | 계약 9·10절
+- T022 | P3·P8 | backend-engineer | 장바구니·주문·아동 요청·쿠폰·문의 | DONE(45 통과, 실제 결제 모듈과 스모크 통과) | 1 | 계약 11절
+- T023 | P3 | backend-engineer | 운영자 기능 | DONE(21 통과, 데모 초기화 포함) | 1 | 계약 19절
+- T024 | P3 | merchant-system-engineer | 음식점 관리자 | DONE(16 통과, 미접수 자동 취소 작업 포함) | 1 | 계약 12절
+- T025 | P4 | payment-engineer | 한도·승인·결제·환불·웹훅 | DONE(56 통과, 동시성 테스트 포함, 보안 S-05 수정, 토스 테스트 연동은 키 없어 미검증) | 1 | 계약 13·14절
+- T026 | P8 | delivery-integration-engineer | 테스트 배달 어댑터 | DONE(23 통과, 데모 자동 진행 결제→도착 31초 실측) | 1 | 계약 15절
+- T027 | P6 | personalization-engineer | 개인화·메모리·추천 | DONE(27 통과, 추천 8단계 기록, 한도 모듈과 실제 연결 확인) | 1 | 계약 16절
+- T028 | P7 | privacy-security-engineer | 개인정보 기능·보안 점검 | DONE(43 통과, 공격 테스트 22항목, 취약점 6건 발견 → 담당에게 되돌림) | 1 | 계약 17절
+- T029 | P6 | voice-lead | 음성 비서 연결 | DONE(부분: 테스트 환경 27 통과, 실제 모델 호출은 C01 대기) | 1 | 계약 18절
+- T030 | P3 | frontend-engineer | 첫 화면·일반·보호자 화면 | DONE(점검 app 16·guardian 25·index 17단계 통과, 실제 결제까지) | 1 | web/index, app, guardian
+- T031 | P5 | frontend-engineer | 고령자·아동 화면 | DONE(접근성 점검 C1~C20 화면 항목 PASS, 아동 25장면 PASS, 승인 반영 3.4초·0.9초) | 1 | web/senior, child
+- T032 | P3 | frontend-engineer | 음식점·운영자 화면 | DONE(새 주문 1.3초 반영 실측, 운영자 탭 10개 오류 0) | 1 | web/merchant, admin

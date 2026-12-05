@@ -1,0 +1,287 @@
+{
+ "pages": {
+  "home": {
+   "scroll": [
+    390,
+    390
+   ],
+   "h_scroll": false,
+   "state": "ok"
+  },
+  "family_new": {
+   "scroll": [
+    390,
+    390
+   ],
+   "h_scroll": false,
+   "state": "ok"
+  },
+  "invite": {
+   "scroll": [
+    390,
+    390
+   ],
+   "h_scroll": false,
+   "state": "ok"
+  },
+  "limits": {
+   "scroll": [
+    390,
+    390
+   ],
+   "h_scroll": false,
+   "state": "ok"
+  },
+  "screen": {
+   "scroll": [
+    390,
+    390
+   ],
+   "h_scroll": false,
+   "state": "ok"
+  },
+  "senior_link": {
+   "scroll": [
+    390,
+    390
+   ],
+   "h_scroll": false,
+   "state": "ok"
+  },
+  "senior_food": {
+   "scroll": [
+    390,
+    390
+   ],
+   "h_scroll": false,
+   "state": "ok"
+  },
+  "senior_memory": {
+   "scroll": [
+    390,
+    390
+   ],
+   "h_scroll": false,
+   "state": "ok"
+  },
+  "child_food": {
+   "scroll": [
+    390,
+    390
+   ],
+   "h_scroll": false,
+   "state": "ok"
+  },
+  "home_approval": {
+   "scroll": [
+    390,
+    390
+   ],
+   "h_scroll": false,
+   "state": "ok"
+  },
+  "approvals": {
+   "scroll": [
+    390,
+    390
+   ],
+   "h_scroll": false,
+   "state": "ok"
+  },
+  "proxy_shop": {
+   "scroll": [
+    390,
+    390
+   ],
+   "h_scroll": false,
+   "state": "ok"
+  },
+  "proxy_checkout": {
+   "scroll": [
+    390,
+    390
+   ],
+   "h_scroll": false,
+   "state": "ok"
+  },
+  "orders_member": {
+   "scroll": [
+    390,
+    390
+   ],
+   "h_scroll": false,
+   "state": "ok"
+  },
+  "spending": {
+   "scroll": [
+    390,
+    390
+   ],
+   "h_scroll": false,
+   "state": "ok"
+  },
+  "family": {
+   "scroll": [
+    390,
+    390
+   ],
+   "h_scroll": false,
+   "state": "ok"
+  },
+  "notifications": {
+   "scroll": [
+    390,
+    390
+   ],
+   "h_scroll": false,
+   "state": "ok"
+  },
+  "my": {
+   "scroll": [
+    390,
+    390
+   ],
+   "h_scroll": false,
+   "state": "ok"
+  },
+  "shop": {
+   "scroll": [
+    390,
+    390
+   ],
+   "h_scroll": false,
+   "state": "ok"
+  }
+ },
+ "steps": [
+  {
+   "step": "데모 로그인 guardian",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "step": "데모 로그인 senior",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "step": "데모 로그인 childlower_elementary",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "step": "홈: 가족별 카드",
+   "ok": true,
+   "detail": "3"
+  },
+  {
+   "step": "가족 추가: 연령대·보호자 동의 빠지면 입력 오류",
+   "ok": true,
+   "detail": "오류 줄 2"
+  },
+  {
+   "step": "가족 추가 → 가족 상세(연결 탭)",
+   "ok": true,
+   "detail": "#/member/12?tab=link"
+  },
+  {
+   "step": "가족 번호 발급(8자리 표시)",
+   "ok": true,
+   "detail": "칸 8"
+  },
+  {
+   "step": "가족 번호 지우기",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "step": "가족에서 빼기(연결 해제)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "step": "한도: 한 번 > 하루 입력 오류",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "step": "한도 저장(PUT limits)",
+   "ok": true,
+   "detail": "daily 40000 per_order 20000"
+  },
+  {
+   "step": "어르신 글자 크기 대신 바꾸기",
+   "ok": true,
+   "detail": "1.25"
+  },
+  {
+   "step": "아이 허용 음식 저장",
+   "ok": true,
+   "detail": "고를 수 있는 메뉴 12, 저장된 3"
+  },
+  {
+   "step": "아이 알레르기 저장(확인 시트 거침)",
+   "ok": true,
+   "detail": "HTTP 200"
+  },
+  {
+   "step": "아이 '먹고 싶어요' 요청(아이 세션)",
+   "ok": true,
+   "detail": "HTTP 201 "
+  },
+  {
+   "step": "홈: 승인 기다리는 요청 카드",
+   "ok": true,
+   "detail": "1건"
+  },
+  {
+   "step": "승인 재확인 시트(테스트 결제 표시)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "step": "승인 → 결제 또는 주문 화면",
+   "ok": true,
+   "detail": "#/pay/ord_5Z4NE1bbTgYJbL0o"
+  },
+  {
+   "step": "보호자 테스트 결제 뒤 돌아옴",
+   "ok": true,
+   "detail": "http://127.0.0.1:8650/guardian/#/order/ord_5Z4NE1bbTgYJbL0o"
+  },
+  {
+   "step": "어르신 도움 요청 → 보호자 홈에 보임",
+   "ok": true,
+   "detail": "HTTP 201, 카드 1"
+  },
+  {
+   "step": "도움 요청 '확인했어요'",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "step": "대신 주문 시작 → 대신 주문 띠",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "step": "대신 담기(for_user_id 장바구니)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "step": "어르신 대신 주문 넣기",
+   "ok": true,
+   "detail": "#/pay/ord_7OU8AqG44isWRLx8 "
+  },
+  {
+   "step": "지출 탭: 숫자 타일",
+   "ok": true,
+   "detail": "12"
+  }
+ ],
+ "js_errors": [],
+ "api_status": {
+  "401 GET /api/me": 6
+ }
+}
