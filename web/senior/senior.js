@@ -127,11 +127,13 @@
       ${ic("chevron-right").replace('class="bm-icon"', 'class="bm-icon bm-menu-card__chev"')}
       ${m.reason ? `<span class="bm-sub sr-reason sr-row__reason">${ic(/★|별점|좋아했/.test(m.reason) ? "star" : "check")}<span>${esc(m.reason)}</span></span>` : ""}</button>`;
   }
+  /* D36 유지 + D38: 진행 중 주문은 메뉴 3줄 위에 작게 한 줄(누르면 진행 화면) */
   function activeNotice(o) {
     const waiting = o.status === "awaiting_approval" || o.status === "awaiting_payment";
-    const title = waiting ? `${who()}께 허락을 구하고 있어요` : "주문한 음식이 오고 있어요";
-    return notice("", waiting ? "hourglass" : "status-delivering", title, `${itemsText(o.items)} · ${o.status_label || ""}`,
-      `<button type="button" class="bm-btn bm-btn--block" data-act="open-order" data-id="${esc(o.id)}" data-st="${esc(o.status)}">주문 보기</button>`);
+    const step = o.timeline_step != null ? stepNames(o)[o.timeline_step] : (o.status_label || "");
+    const text = waiting ? "주문: 허락 기다림" : `주문: ${step}`;
+    const icn = waiting ? "hourglass" : STEP_ICONS(o)[o.timeline_step != null ? o.timeline_step : 0];
+    return `<button type="button" class="bm-btn bm-btn--block sr-active" data-act="open-order" data-id="${esc(o.id)}" data-st="${esc(o.status)}" aria-label="진행 중인 주문: ${esc(text)}. 눌러서 보기">${ic(icn)}<span class="sr-active__text">${esc(text)}</span>${ic("chevron-right")}</button>`;
   }
   async function screenHome() {
     const [reco, active, lim] = await Promise.allSettled([
@@ -155,7 +157,9 @@
         <p class="bm-state__title">지금은 주문할 수 있는 음식이 없어요</p><p class="bm-state__desc">${esc(who())}께 도움을 요청해 보세요.</p>
         <button type="button" class="bm-btn bm-btn--primary" data-act="help">도움 요청</button></div>`;
     }
-    h += `<div class="sr-section">${cards.map((m, i) => menuCard(m, "cards", i)).join("")}</div>`;
+    /* 진행 중 한 줄이 있으면 추천 이유 줄을 접어 메뉴 3줄이 그대로 첫 화면에 들어가게 한다(D36). 진행 중에는 새 주문이 막혀 있다(D5) */
+    const busy = h.includes("sr-active");
+    h += `<div class="sr-section${busy ? " sr-section--busy" : ""}">${cards.map((m, i) => menuCard(m, "cards", i)).join("")}</div>`;
     const more = (S.reco.more || []).filter((m) => m.price != null);
     h += '<div class="sr-section">';
     h += more.length ? '<button type="button" class="bm-btn bm-btn--block" data-act="go" data-to="more">다른 메뉴 보기</button>' : '<p class="bm-sub">더 보여 드릴 메뉴가 없어요.</p>';
@@ -258,14 +262,18 @@
   }
 
   /* ── S-05 주문 상태 ── */
+  /* D38: 받았어요 → 만드는 중 → 오는 중 → 도착(보호자·아이 화면과 같은 낱말). 지난 단계와 지금 단계에는 넘어간 시각을 붙인다 */
+  const stepNames = (o) => (o.fulfillment === "pickup" ? ["받았어요", "만드는 중", "다 됐어요", "찾아감"] : ["받았어요", "만드는 중", "오는 중", "도착"]);
+  const STEP_ICONS = (o) => ["status-received", "status-cooking", o.fulfillment === "pickup" ? "bag" : "status-delivering", "status-arrived"];
+  const STEP_OF = { paid: 0, accepted: 0, cooking: 1, ready: 1, delivering: 2, delivered: 3, picked_up: 3 };
+  const hhmm = (iso) => (iso ? new Date(iso).toLocaleTimeString("ko-KR", { timeZone: "Asia/Seoul", hour: "numeric", minute: "2-digit" }) : "");
   function steps(o) {
-    const pickup = o.fulfillment === "pickup";
-    const names = pickup ? ["접수", "조리 중", "준비 끝", "찾아감"] : ["접수", "조리 중", "배달 중", "도착"];
-    const icons = ["status-received", "status-cooking", pickup ? "bag" : "status-delivering", "status-arrived"];
+    const names = stepNames(o), icons = STEP_ICONS(o);
     const cur = o.timeline_step;
-    return `<ol class="bm-steps" aria-label="주문 진행 상태">${names.map((n, i) => {
-      const done = cur != null && i < cur, now = cur === i;
-      return `<li class="bm-step${done ? " is-done" : ""}${now ? " is-current" : ""}${now && i === 3 ? " is-final" : ""}"${now ? ' aria-current="step"' : ""}><span class="bm-step__dot">${ic(icons[i])}</span><span>${n}</span><span class="bm-sr-only">${done ? "끝" : now ? "지금" : "아직"}</span></li>`;
+    const at = (i) => { const h = (o.history || []).find((x) => STEP_OF[x.status] === i); return h ? h.at : null; };
+    return `<ol class="bm-steps" aria-label="배달 현황" data-status="${esc(o.status)}">${names.map((n, i) => {
+      const done = cur != null && i < cur, now = cur === i, t = (done || now) ? hhmm(at(i)) : "";
+      return `<li class="bm-step${done ? " is-done" : ""}${now ? " is-current" : ""}${now && i === 3 ? " is-final" : ""}"${now ? ' aria-current="step"' : ""}><span class="bm-step__dot">${ic(icons[i])}</span><span>${n}</span>${t ? `<span class="sr-step__time">${esc(t)}</span>` : ""}<span class="bm-sr-only">${done ? "끝" : now ? "지금" : "아직"}</span></li>`;
     }).join("")}</ol>`;
   }
   async function screenStatus(id) {

@@ -50,3 +50,10 @@
   .sr-row .bm-menu-card__name { font-size: calc(1.625rem * var(--font-scale)); }
   .sr-row > .sr-row__reason { display: none; }
 }
+/* D38 진행 중 주문 한 줄(홈 메뉴 3줄 위). 터치 60px·글자 22px 하한은 버튼 기본값 그대로 */
+.sr-active { justify-content: flex-start; gap: var(--bm-space-2); padding-block: 0; text-align: left; }
+.sr-active__text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* D38 배달 현황: 단계 아래 넘어간 시각 */
+.sr-step__time { font-size: var(--bm-fs-caption); font-weight: 600; color: var(--bm-c-text-sub); font-variant-numeric: tabular-nums; }
+.bm-step.is-current .sr-step__time { color: inherit; }
+.sr-section--busy .sr-row__reason { display: none; }

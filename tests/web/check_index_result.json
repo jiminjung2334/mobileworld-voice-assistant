@@ -41,18 +41,69 @@
     1440
    ],
    "h_scroll": false
+  },
+  "split_child_1440": {
+   "scroll": [
+    1440,
+    1440
+   ],
+   "h_scroll": false
+  },
+  "split_800": {
+   "scroll": [
+    800,
+    800
+   ],
+   "h_scroll": false
+  },
+  "split_390": {
+   "scroll": [
+    390,
+    390
+   ],
+   "h_scroll": false
   }
  },
  "steps": [
   {
-   "step": "시작 화면: 역할 버튼 4개 + 가게·운영자 링크",
+   "step": "시작 화면: 역할 버튼 4개 + 운영자 링크",
    "ok": true,
    "detail": "역할 4"
+  },
+  {
+   "step": "D37: '혼자 주문하기' 없음 · '가게 사장님으로 시작' 버튼(→ /merchant/, 사장님 그림)",
+   "ok": true,
+   "detail": "어르신으로 시작 보호자에게 받은 가족 번호를 눌러요 / 보호자로 시작 가족 식사·한도·승인을 챙겨요 / 어린이로 시작 가족 번호를 눌러요 / 가게 사장님으로 시작 주문을 받고 관리해요"
+  },
+  {
+   "step": "D37: '보호자·어르신 나란히 보기' 버튼이 역할 버튼보다 위·첫 화면 안",
+   "ok": true,
+   "detail": "버튼 y=266, 첫 역할 y=380"
+  },
+  {
+   "step": "D38-1: '어르신으로 시작' → 가족 번호 입력(#/code/senior), 안내 '가족 번호를 눌러요'",
+   "ok": true,
+   "detail": "어르신으로 시작 보호자에게 받은 가족 번호를 눌러요"
+  },
+  {
+   "step": "사장님 그림 파일 200",
+   "ok": true,
+   "detail": "200"
   },
   {
    "step": "시작 화면: 테스트 띠",
    "ok": true,
    "detail": ""
+  },
+  {
+   "step": "D38-1: 어르신 버튼 누르면 키패드 화면",
+   "ok": true,
+   "detail": "/#/code/senior"
+  },
+  {
+   "step": "가게 사장님 버튼 → /merchant/ 로그인 + 데모 사장님 계정",
+   "ok": true,
+   "detail": "데모 식당 사장님"
   },
   {
    "step": "로그인 틀림 → 쉬운 오류 문구",
@@ -62,12 +113,37 @@
   {
    "step": "보호자 로그인 → /guardian/",
    "ok": true,
-   "detail": "http://127.0.0.1:8661/guardian/"
+   "detail": "http://127.0.0.1:8669/guardian/"
   },
   {
    "step": "다른 역할 계정 → 그 역할 화면(/app/)",
    "ok": true,
-   "detail": "http://127.0.0.1:8661/app/"
+   "detail": "http://127.0.0.1:8669/app/"
+  },
+  {
+   "step": "D37: 일반 로그인 화면에 가입 링크 없음",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "step": "D38-1: 어르신 로그인 화면에 가입 링크 없음",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "step": "D38-1: 어르신 안내 화면에 '혼자 가입하기' 없음",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "step": "D37·D38-1: 가입 = 보호자만(역할 선택 칸 없음, '보호자로 가입')",
+   "ok": true,
+   "detail": "[['hidden', 'guardian']]"
+  },
+  {
+   "step": "D38-1: 주소 #/signup/senior 로 와도 보호자 가입만",
+   "ok": true,
+   "detail": "['guardian']"
   },
   {
    "step": "가입: 빈 칸 입력 오류",
@@ -75,9 +151,9 @@
    "detail": "오류 줄 4"
   },
   {
-   "step": "가입 → /app/",
+   "step": "가입(보호자) → /guardian/",
    "ok": true,
-   "detail": "http://127.0.0.1:8661/app/"
+   "detail": "http://127.0.0.1:8669/guardian/#/family/new"
   },
   {
    "step": "틀린 가족 번호 → 안내 문구",
@@ -92,17 +168,17 @@
   {
    "step": "맞는 가족 번호 → /child/",
    "ok": true,
-   "detail": "http://127.0.0.1:8661/child/"
+   "detail": "http://127.0.0.1:8669/child/"
   },
   {
    "step": "데모 계정 목록",
    "ok": true,
-   "detail": "7개"
+   "detail": "8개"
   },
   {
    "step": "데모 어르신으로 들어감 → /senior/",
    "ok": true,
-   "detail": "http://127.0.0.1:8661/senior/"
+   "detail": "http://127.0.0.1:8669/senior/"
   },
   {
    "step": "여러 역할 로그인 상태 → 이어서 하기 목록",
@@ -120,19 +196,54 @@
    "detail": ""
   },
   {
-   "step": "나란히 보기: 데모 세 화면(보호자·어르신·음식점)",
+   "step": "나란히 보기: 칸 2개(보호자·어르신), 음식점·일반 칸 없음",
    "ok": true,
-   "detail": "/guardian/ | /senior/ | /merchant/#orders"
+   "detail": "/guardian/ | /senior/"
   },
   {
-   "step": "나란히 보기: 보호자 칸 로그인 유지",
+   "step": "나란히 보기: 데모 자동 로그인 — 보호자·어르신 칸 화면 뜸",
    "ok": true,
    "detail": ""
+  },
+  {
+   "step": "나란히 보기: 칸별 데모 계정 = 이정민(보호자)·김순자(어르신)",
+   "ok": true,
+   "detail": "이정민, 김순자"
+  },
+  {
+   "step": "나란히 보기 1440×900: 왼쪽·오른쪽 나란히, 창 안에 들어옴, 크게(높이 ≥ 창의 80%)",
+   "ok": true,
+   "detail": "왼쪽 355×760@(191,124) 오른쪽 x=896 비율 2.141"
+  },
+  {
+   "step": "토글 기본 = 어르신",
+   "ok": true,
+   "detail": "어르신"
+  },
+  {
+   "step": "토글 [어린이] → 오른쪽 /child/(하늘), 주소 #child",
+   "ok": true,
+   "detail": "/guardian/ | /child/ /split.html#child 하늘"
+  },
+  {
+   "step": "주소 #child 로 열기 → 어린이 칸·토글 어린이",
+   "ok": true,
+   "detail": "/guardian/ | /child/"
+  },
+  {
+   "step": "나란히 보기 800×900: 위아래로 쌓기·가로 스크롤 없음",
+   "ok": true,
+   "detail": "왼쪽 아래 1034 오른쪽 위 1097 폭 398 scroll [800, 800]"
+  },
+  {
+   "step": "나란히 보기 390×844: 위아래로 쌓기·가로 스크롤 없음",
+   "ok": true,
+   "detail": "왼쪽 아래 1072 오른쪽 위 1135 폭 358 scroll [390, 390]"
   }
  ],
  "js_errors": [],
  "api_status": {
-  "401 GET /api/me": 45,
+  "401 GET /api/me": 46,
   "401 POST /api/auth/login": 1,
   "401 POST /api/auth/invite/redeem": 1
  }

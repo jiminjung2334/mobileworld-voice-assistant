@@ -14,3 +14,6 @@
 /* 화면이 바뀔 때 제목으로 옮긴 포커스(화면낭독기용)는 테두리를 그리지 않는다. 누르는 요소의 포커스 표시는 그대로 */
 .ch-main h1[tabindex="-1"]:focus { outline: none; }
 .ch-why { display: block; padding: 0 var(--bm-space-2) var(--bm-space-2); text-align: center; }
+/* D38: 고르기 화면 위 '지금 오고 있는 음식' 한 줄 */
+.ch-active { justify-content: flex-start; gap: var(--bm-space-2); text-align: left; }
+.ch-active__text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

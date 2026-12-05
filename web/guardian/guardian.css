@@ -1,0 +1,9 @@
+/* 보호자 화면 배치만 정한다(T044, D38 배달 현황). 색·크기는 토큰(var(--bm-…))만 쓴다. */
+.g-step__time { font-size: var(--bm-fs-caption); font-weight: 600; color: var(--bm-c-text-meta); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bm-step.is-current .g-step__time { color: inherit; }
+/* 카드 안(홈 '가족별 지금 주문', 구성원 '지금 주문'): 6단계여도 가로로 넘치지 않게 글자를 조금 줄인다 */
+.g-track--compact .bm-step { font-size: var(--bm-fs-caption); padding-inline: 0; }
+.g-track--compact .bm-step.is-current { font-size: var(--bm-fs-caption); }
+.g-track--compact .g-step__time { white-space: normal; }
+.g-track-card + .g-track-card { margin-top: var(--bm-space-3); }
+.g-recent { display: block; font-size: var(--bm-fs-caption); overflow-wrap: anywhere; }

@@ -324,7 +324,7 @@
   {
    "step": "승인 → 결제 또는 주문 화면",
    "ok": true,
-   "detail": "#/order/ord_pNNvxhg2eWT6cBMY"
+   "detail": "#/order/ord_amZaTIozvMaHYX0Q"
   },
   {
    "step": "어르신 도움 요청 → 보호자 홈에 보임",
@@ -349,7 +349,7 @@
   {
    "step": "어르신 대신 주문 넣기",
    "ok": true,
-   "detail": "#/pay/ord_PMeoG9aMpAQlAZXA "
+   "detail": "#/pay/ord_TEUNI4KcfpjjICNX "
   },
   {
    "step": "지출 탭: 숫자 타일",

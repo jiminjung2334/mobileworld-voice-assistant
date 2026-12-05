@@ -42,6 +42,60 @@ const menuSummary = (m, L) => {
 };
 const REJECT = [["not_meal_time", "지금은 식사 시간이 아니에요"], ["already_ate", "이미 먹었어요"], ["too_expensive", "금액이 커요"], ["etc", "그 밖의 이유"]];
 
+/* ───── 배달 현황 막대(D38·T044): [허락 기다림][결제 기다림] → 받았어요 → 만드는 중 → 오는 중 → 도착, 단계마다 시각 ─────
+ * 단계 판단은 서버 값(status·timeline_step·history)만 쓴다. 대기 단계는 그 주문 기록에 있을 때만 앞에 붙인다. */
+const TRACK_STEP = { paid: 0, accepted: 0, cooking: 1, ready: 1, delivering: 2, delivered: 3, picked_up: 3 }; // 계약 2절 timeline_step 과 같은 표(시각 찾기용)
+const ARRIVE_HOLD_MS = 30000; // 도착 뒤 '도착했어요'를 이만큼 보이고 '최근 주문'으로 옮긴다
+const DONE_ST = ["delivered", "picked_up"];
+function doneAt(o) { const h = (o.history || []).find((x) => DONE_ST.includes(x.status)); return h ? h.at : null; }
+const justArrived = (o) => DONE_ST.includes(o.status) && !!doneAt(o) && Date.now() - new Date(doneAt(o)).getTime() < ARRIVE_HOLD_MS;
+function tracker(o, { compact = false } = {}) {
+  const hist = o.history || [];
+  const pickup = o.fulfillment === "pickup";
+  const firstAt = (pred) => { const h = hist.find(pred); return h ? h.at : null; };
+  const st = [];
+  if (o.status === "awaiting_approval" || hist.some((h) => h.status === "awaiting_approval")) st.push({ key: "approval", name: "허락 기다림", ic: "hourglass", at: firstAt((h) => h.status === "awaiting_approval") });
+  if (o.status === "awaiting_payment" || hist.some((h) => h.status === "awaiting_payment")) st.push({ key: "payment", name: "결제 기다림", ic: "card", at: firstAt((h) => h.status === "awaiting_payment") });
+  const main = [["받았어요", "status-received"], ["만드는 중", "status-cooking"], [pickup ? "다 됐어요" : "오는 중", pickup ? "bag" : "status-delivering"], [pickup ? "찾아감" : "도착", "status-arrived"]];
+  main.forEach(([name, ic], i) => st.push({ key: "s" + i, name, ic, at: firstAt((h) => TRACK_STEP[h.status] === i) }));
+  let cur = st.findIndex((s) => (o.status === "awaiting_approval" && s.key === "approval") || (o.status === "awaiting_payment" && s.key === "payment"));
+  if (cur < 0 && o.timeline_step != null) cur = st.findIndex((s) => s.key === "s" + o.timeline_step);
+  const final = DONE_ST.includes(o.status);
+  /* 카드 안(compact)은 칸이 좁아 지금 단계에만 시각을 붙이고, 주문 상세에는 지난 단계까지 모두 붙인다 */
+  const lis = st.map((s, i) => {
+    const done = cur >= 0 && i < cur, now = i === cur;
+    const showAt = s.at && (now || (done && !compact));
+    return html`<li class="bm-step${done ? " is-done" : ""}${now ? " is-current" : ""}${now && final ? " is-final" : ""}" ${now ? raw('aria-current="step"') : ""} data-step="${s.key}"><span class="bm-step__dot">${icon(s.ic)}</span><span>${s.name}</span>${showAt ? html`<span class="g-step__time">${kstTime(s.at)}</span>` : ""}<span class="bm-sr-only">${done ? "끝" : now ? "지금" : "아직"}${s.at && (done || now) ? ` ${kstTime(s.at)}` : ""}</span></li>`;
+  });
+  return html`<ol class="bm-steps g-track${compact ? " g-track--compact" : ""}" style="--bm-step-count:${st.length}" aria-label="배달 현황" data-status="${o.status}">${lis}</ol>`;
+}
+/* 진행 중·방금 도착한 주문 한 건(홈 카드·구성원 화면에서 같이 씀) */
+function trackCard(o) {
+  const arrived = DONE_ST.includes(o.status);
+  const word = { 0: "가게가 주문을 받았어요", 1: "음식을 만드는 중이에요", 2: o.fulfillment === "pickup" ? "음식이 다 됐어요" : "음식이 오는 중이에요" }[o.timeline_step];
+  return html`<div class="bm-stack bm-stack--tight g-track-card" data-order="${o.id}"><a class="bm-status bm-notice--link" href="#/order/${o.id}">
+    <p class="bm-status__now ${arrived ? "is-arrived" : ""}">${arrived ? (o.fulfillment === "pickup" ? "찾아갔어요" : "도착했어요") : word || o.status_label}</p>
+    <p class="bm-status__desc">${o.restaurant.name} · ${itemsText(o.items)}${(o.history || []).some((h) => h.demo_auto) ? " · 데모 자동 진행" : ""}</p></a>${tracker(o, { compact: true })}</div>`;
+}
+/* 구성원 한 명의 지금 주문(진행 중 + 방금 도착) + 최근 주문. 목록 응답은 짧은 모양이라 기록(시각)은 주문 한 건씩 다시 읽는다 */
+async function loadMemberOrders(uid) {
+  const [act, recent] = await Promise.all([api("GET", `/api/orders/active?for_user_id=${uid}`), settle(api("GET", `/api/orders?for_user_id=${uid}&limit=3`))]);
+  const ids = (act.orders || []).map((o) => o.id);
+  const rs = recent.ok ? recent.data.orders || [] : [];
+  rs.filter((o) => DONE_ST.includes(o.status) && !ids.includes(o.id)).slice(0, 1).forEach((o) => ids.push(o.id));
+  const full = (await Promise.all(ids.map((id) => settle(api("GET", `/api/orders/${id}`))))).filter((r) => r.ok).map((r) => r.data.order);
+  const now = full.filter((o) => o.is_active || justArrived(o));
+  const last = rs.find((o) => !o.is_active && !now.some((x) => x.id === o.id)) || null;
+  return { now, last };
+}
+const recentLine = (o) => (o ? html`<a class="bm-link g-recent" href="#/order/${o.id}">최근 주문: ${o.restaurant.name} · ${itemsText(o.items)} · ${o.status_label} (${kst(o.created_at)})</a>` : "");
+/* 도착 표시가 끝나는 때에 맞춰 화면을 다시 읽는다 */
+function arriveTimer(c, list, fn) {
+  clearTimeout(c.state.arriveT);
+  const ends = list.filter(justArrived).map((o) => new Date(doneAt(o)).getTime() + ARRIVE_HOLD_MS - Date.now());
+  if (ends.length) c.state.arriveT = setTimeout(() => { if (c.alive()) fn(); }, Math.max(500, Math.min(...ends) + 300));
+}
+
 let FAMILY = null; // 마지막으로 읽은 가족 목록(요청자 역할 표시에 씀)
 async function loadFamily() { FAMILY = await api("GET", "/api/family"); return FAMILY; }
 const memberByUser = (uid) => (FAMILY ? (FAMILY.members || []).find((m) => m.user_id === uid) : null);
@@ -144,7 +198,7 @@ export function guardianRoutes(S) {
       c.state.apprList = appr.ok ? appr.data.approvals || [] : [];
       const act = fam.ok ? (fam.data.members || []).filter((m) => m.status === "active") : [];
       c.state.per = await Promise.all(act.map(async (m) => ({
-        m, orders: await settle(api("GET", `/api/orders/active?for_user_id=${m.user_id}`)),
+        m, orders: await settle(loadMemberOrders(m.user_id)),
         spend: await settle(api("GET", `/api/family/members/${m.id}/spending?period=week`)),
       })));
     },
@@ -167,9 +221,10 @@ export function guardianRoutes(S) {
             let body;
             if (m.status !== "active") body = html`<p class="bm-sub">${statusBadgeM(m)}</p><a class="bm-link" href="#/member/${m.id}">연결 마치기</a>`;
             else {
-              const os = pp && pp.orders.ok ? pp.orders.data.orders || [] : null;
+              const os = pp && pp.orders.ok ? pp.orders.data.now : null;
               const sp = pp && pp.spend.ok ? pp.spend.data : null;
-              body = html`${os == null ? inlineError(pp.orders.err, null, "주문") : os.length ? os.map((o) => html`<a class="bm-status bm-notice--link" href="#/order/${o.id}"><p class="bm-status__now">${o.status_label}</p><p class="bm-status__desc">${o.restaurant.name} · ${itemsText(o.items)}</p></a>`) : html`<p class="bm-sub">진행 중인 주문이 없어요.</p>`}
+              body = html`${os == null ? inlineError(pp.orders.err, null, "주문") : os.length ? os.map(trackCard) : html`<p class="bm-sub">진행 중인 주문이 없어요.</p>`}
+                ${os != null ? recentLine(pp.orders.data.last) : ""}
                 ${sp ? meter("이번 주", sp.limit ? { max: sp.limit.max, used: sp.limit.used, remaining: sp.limit.remaining } : { used: sp.total_amount }) : pp && !pp.spend.ok ? inlineError(pp.spend.err, null, "지출") : ""}`;
             }
             return html`<article class="bm-card bm-stack bm-stack--tight"><div class="bm-member">${avatar(m)}<div class="bm-grow"><p class="bm-h3">${m.display_name}</p><p>${ROLE_BADGE(m)}</p></div><a class="bm-btn bm-btn--sm" href="#/member/${m.id}">관리</a></div>${body}</article>`;
@@ -184,7 +239,8 @@ export function guardianRoutes(S) {
       proxy: () => startProxy(S),
       async seen(el, e, c) { try { await api("POST", `/api/help-requests/${el.dataset.id}/seen`); toast("확인했다고 알렸어요"); c.reload(); } catch (err) { toast(errMsg(err)); } },
     },
-    onEvent(evs, c) { if (evs.some((e) => /^(approval|help|order|family|limits)\./.test(e.type))) c.reload(); },
+    after(c) { arriveTimer(c, (c.state.per || []).flatMap((x) => (x.orders.ok ? x.orders.data.now : [])), () => c.reload()); },
+    onEvent(evs, c) { if (evs.some((e) => /^(approval|help|order|payment|family|limits)\./.test(e.type))) c.reload(); },
   });
 
   /* ───── P-02 가족 관리 ───── */
@@ -319,7 +375,8 @@ export function guardianRoutes(S) {
         ${back("#/family", "가족")}
         <div class="bm-member">${avatar(m, true)}<div class="bm-grow bm-stack bm-stack--tight"><h1 class="bm-h1">${m.display_name}</h1><div class="bm-tags">${ROLE_BADGE(m)}${statusBadgeM(m)}${m.is_demo ? badge("demo", "데모 가족") : ""}</div></div></div>
         ${m.status === "active" && lim ? html`<label class="bm-switch"><span class="bm-switch__text"><span>주문 잠시 멈춤</span><span class="bm-switch__state">${lim.limits.paused ? "켜져 있어요 — 이 가족은 지금 주문할 수 없어요" : "꺼져 있어요"}</span></span><input type="checkbox" role="switch" data-change="pause" ${lim.limits.paused ? raw("checked") : ""}><span class="bm-switch__track"></span></label>` : ""}
-        ${m.status === "active" ? html`<div class="bm-actions bm-actions--row"><button type="button" class="bm-btn" data-act="proxy">${icon("cart")}대신 주문하기</button><a class="bm-btn" href="#/orders?for=${m.user_id}">${icon("orders")}주문 내역</a></div>` : ""}
+        ${m.status === "active" ? html`<div class="bm-actions bm-actions--row"><button type="button" class="bm-btn" data-act="proxy">${icon("cart")}대신 주문하기</button><a class="bm-btn" href="#/orders?for=${m.user_id}">${icon("orders")}주문 내역</a></div>
+          <section class="bm-stack bm-stack--tight" aria-label="지금 주문" id="g-member-track" aria-live="polite"><h2 class="bm-h3">지금 주문</h2><p class="bm-sub">불러오는 중이에요</p></section>` : ""}
         <div class="bm-tabs" role="tablist" aria-label="가족 관리">${TABS.map(([k, l]) => html`<a class="bm-tab" role="tab" href="#/member/${m.id}?tab=${k}" aria-selected="${t === k}">${l}</a>`)}</div>
         <div role="tabpanel" class="bm-stack">${body}</div></div>`;
     },
@@ -432,8 +489,21 @@ export function guardianRoutes(S) {
       },
       fchip(el) { const inp = $("#pf-key"); if (inp) { inp.value = el.dataset.v; inp.focus(); } },
     },
-    onEvent(evs, c) { if (evs.some((e) => /^(family|limits|ui_settings|profile|memory)\./.test(e.type))) c.reload(); },
+    /* 지금 주문(D38): 탭의 입력칸을 지우지 않도록 이 칸만 따로 다시 그린다 */
+    after(c) { if (c.state.m && c.state.m.status === "active") refreshMemberTrack(c); },
+    onEvent(evs, c) {
+      if (evs.some((e) => /^(family|limits|ui_settings|profile|memory)\./.test(e.type))) return c.reload();
+      if (evs.some((e) => /^(order|approval|payment)\./.test(e.type))) refreshMemberTrack(c);
+    },
   });
+  async function refreshMemberTrack(c) {
+    const box = document.getElementById("g-member-track");
+    if (!box || !c.state.m) return;
+    const r = await settle(loadMemberOrders(c.state.m.user_id));
+    if (!c.alive() || !document.contains(box)) return;
+    box.innerHTML = String(html`<h2 class="bm-h3">지금 주문</h2>${!r.ok ? inlineError(r.err, null, "주문") : r.data.now.length ? r.data.now.map(trackCard) : html`<p class="bm-sub">진행 중인 주문이 없어요.</p>`}${r.ok ? recentLine(r.data.last) : ""}`);
+    if (r.ok) arriveTimer(c, r.data.now, () => refreshMemberTrack(c));
+  }
 
   /* 유형별 설정 순서(D31): 어르신은 건강·알레르기·부드러운 음식, 아이는 허용 메뉴·알레르기·주문 시간 */
   function setupSteps(m) {
@@ -805,7 +875,21 @@ export function guardianRoutes(S) {
     onEvent(evs, c) { if (evs.some((e) => e.type.startsWith("order."))) c.reload(); },
   });
 
-  const shop = shopRoutes(S).map(([pat, f]) => [pat === "__home" ? "shop" : pat, f]);
+  /* 주문 상세(공용 shop.js 화면)를 감싸 배달 현황 막대만 D38 모양(대기 단계·단계별 시각)으로 바꾼다. 나머지는 공용 화면 그대로 */
+  const withTracker = (f) => (p, query) => {
+    const d = f(p, query);
+    const render = d.render;
+    return { ...d, render(c) {
+      const o = c.state.order;
+      let out = String(render(c));
+      if (!o || ["approval_rejected", "approval_expired", "payment_failed", "canceled", "store_rejected"].includes(o.status)) return raw(out);
+      out = out.replace(/<ol class="bm-steps"[\s\S]*?<\/ol>/, "");
+      const i = out.indexOf('<div class="bm-status">');
+      const j = i < 0 ? -1 : out.indexOf("</div>", i);
+      return raw(j < 0 ? out : out.slice(0, j + 6) + String(tracker(o)) + out.slice(j + 6));
+    } };
+  };
+  const shop = shopRoutes(S).map(([pat, f]) => [pat === "__home" ? "shop" : pat, pat === "order/:id" ? withTracker(f) : f]);
   return [
     ["", home], ["family", family], ["family/new", familyNew], ["member/:id", member], ["approvals", approvals], ["approval/:id", approval], ["orders", ordersG],
     ...shop,

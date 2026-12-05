@@ -113,8 +113,9 @@
 
   /* ── C-01 고르기: 추천(허용 메뉴 안) 카드. 추천 API 가 아직 아이에게 열리지 않았으면 허용 음식 목록(11.3)을 그대로 쓴다 ── */
   async function loadCards() {
-    const [reco, menus] = await Promise.allSettled([BM.api("GET", "/api/recommendations?include_more=true"), BM.api("GET", "/api/child/menus")]);
-    for (const r of [reco, menus]) if (r.status === "rejected" && r.reason.status === 401) throw r.reason;
+    const [reco, menus, act] = await Promise.allSettled([BM.api("GET", "/api/recommendations?include_more=true"), BM.api("GET", "/api/child/menus"), BM.api("GET", "/api/orders/active")]);
+    for (const r of [reco, menus, act]) if (r.status === "rejected" && r.reason.status === 401) throw r.reason;
+    S.active = act.status === "fulfilled" ? ((act.value && act.value.orders) || [])[0] || null : null;
     S.info = menus.status === "fulfilled" ? menus.value : null;
     if (reco.status === "fulfilled") {
       const v = reco.value || {};
@@ -122,6 +123,15 @@
       S.zero = v.zero_result_reason || null;
     } else if (S.info) { S.cards = S.info.menus || []; S.zero = null; }
     else throw reco.reason;
+  }
+  /* D38: 고르기 화면 맨 위에 지금 오고 있는 음식 한 줄(그림 + 단계). 누르면 진행 화면 */
+  function activeLine() {
+    const o = S.active; if (!o) return "";
+    const asking = /^awaiting/.test(o.status);
+    const cur = o.timeline_step;
+    const word = asking ? t("asking") : cur != null ? STEP_NAMES(o)[cur] : (o.status_label || "");
+    const icn = asking ? "hourglass" : STEP_ICONS(o)[cur != null ? cur : 0];
+    return `<button type="button" class="bm-btn bm-btn--block ch-active" data-act="open-order" data-id="${esc(o.id)}">${ic(icn)}<span class="ch-active__text">${esc(itemName(o))} · ${esc(word)}</span>${ic("chevron-right")}</button>`;
   }
   function pendingBtn() {
     const p = S.pending.find((x) => !S.later.has(String(x.order_id)));
@@ -135,13 +145,13 @@
        이유 없이 비어 있으면 D35: 보호자가 아직 메뉴를 고르지 않은 것(child_menu_not_set 와 같은 안내) */
     if (r.orderable_now === false || !S.cards.length) {
       const k = keyOf(r.message_key) || keyOf(S.zero) || (!S.cards.length ? "no_menu" : "closed_time");
-      if (k === "no_menu") return head(H1.no_menu) + pendingBtn() + state("empty", t("no_menu"), S.pre ? "" : `${parent()}에게 먹을 음식을 골라 달라고 말해 봐요.`) + stopBtn();
-      return head(H1[k] || t(k)) + pendingBtn() + state(ART[k] || "rest", t(k), "") + stopBtn();
+      if (k === "no_menu") return head(H1.no_menu) + activeLine() + pendingBtn() + state("empty", t("no_menu"), S.pre ? "" : `${parent()}에게 먹을 음식을 골라 달라고 말해 봐요.`) + stopBtn();
+      return head(H1[k] || t(k)) + activeLine() + pendingBtn() + state(ART[k] || "rest", t(k), "") + stopBtn();
     }
     const per = S.pre ? 4 : 6, pages = Math.ceil(S.cards.length / per);
     S.page = Math.min(S.page, pages - 1);
     const list = S.cards.slice(S.page * per, S.page * per + per);
-    let h = head("뭐 먹고 싶어요?") + pendingBtn();
+    let h = head("뭐 먹고 싶어요?") + activeLine() + pendingBtn();
     /* 아이 카드에는 그림·이름(+저학년은 서버가 준 아이 말투 이유). 가격·인기·별점 숫자는 보이지 않는다(아동 UX: 금액 수치·인기 문구 금지) */
     const why = (m) => (!S.pre && m.reason && !/[0-9★]|인기|좋아했/.test(m.reason) ? `<span class="bm-sub ch-why">${esc(m.reason)}</span>` : "");
     h += '<div class="bm-pick-grid">' + list.map((m) => `<button type="button" class="bm-pick-card bm-pick-card--noband" data-act="pick" data-id="${esc(m.id)}">${photo(m, "bm-pick-card__photo")}<span class="bm-pick-card__name">${esc(m.name)}</span>${why(m)}</button>`).join("") + "</div>";
@@ -178,12 +188,13 @@
   }
 
   /* ── C-03~C-05 주문 상태(그림 단계) ── */
+  const STEP_NAMES = (o) => ["받았어요", "만드는 중", o.fulfillment === "pickup" ? "다 됐어요" : "오는 중", "도착"];
+  const STEP_ICONS = (o) => ["status-received", "status-cooking", o.fulfillment === "pickup" ? "bag" : "status-delivering", "status-arrived"];
   function steps(o) {
     const cur = o.timeline_step;
     if (cur == null) return "";
-    const pickup = o.fulfillment === "pickup";
-    const names = ["받았어요", "만드는 중", pickup ? "다 됐어요" : "오는 중", "도착"], icons = ["status-received", "status-cooking", pickup ? "bag" : "status-delivering", "status-arrived"];
-    return `<ol class="bm-steps" aria-label="음식이 오는 단계">${names.map((n, i) => {
+    const names = STEP_NAMES(o), icons = STEP_ICONS(o);
+    return `<ol class="bm-steps" aria-label="음식이 오는 단계" data-status="${esc(o.status || "")}">${names.map((n, i) => {
       const done = i < cur, now = i === cur;
       return `<li class="bm-step${done ? " is-done" : ""}${now ? " is-current" : ""}${now && i === 3 ? " is-final" : ""}"${now ? ' aria-current="step"' : ""}><span class="bm-step__dot">${ic(icons[i])}</span><span>${n}</span><span class="bm-sr-only">${done ? "끝" : now ? "지금" : "아직"}</span></li>`;
     }).join("")}</ol>`;
@@ -205,7 +216,8 @@
     }
     const k = (o.history || []).some((x) => x.status === "awaiting_approval") ? "approved" : "ordered";
     const cancelBtn = o.cancel_mode === "direct" ? '<button type="button" class="bm-btn bm-btn--block" data-act="cancel">안 먹을래요</button>' : "";
-    return head(H1[k]) + state("approved", t(k), S.pre ? "" : (o.status_label || "")) + name + steps(o) + cancelBtn + testNotice() + stopBtn();
+    const now = o.timeline_step != null ? STEP_NAMES(o)[o.timeline_step] : (o.status_label || "");   // D38: 단계 막대와 같은 낱말
+    return head(H1[k]) + state("approved", t(k), S.pre ? "" : now) + name + steps(o) + cancelBtn + testNotice() + stopBtn();
   }
 
   /* 예전 '먹고 싶어요' 요청 보기(D30 이전에 보낸 것) */
@@ -306,6 +318,7 @@
       catch (e) { closeSheet(); if (e.status !== 401) render(true); }
     }),
     rate: (b) => go("rate", b.dataset.id),
+    "open-order": (b) => go("order", b.dataset.id),
     "rate-later": (b) => { S.later.add(String(b.dataset.id)); go("pick"); },
     "rate-do": (b) => busy(b, async () => {
       const id = S.order.id;
