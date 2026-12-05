@@ -46,3 +46,8 @@
 - T033 | P8 | backend-engineer | 통합 수정: 서버(연결·보안 S-02/S-06/S-07·통합 흐름 테스트) | DONE(434 통과·실패 0, 통합 흐름 6개) | 1 |
 - T034 | P8 | frontend-engineer | 통합 수정: 화면(사유 코드·음성 어르신 모드·만료 경고·푸터·폴링) | DONE(화면 점검 6개 + 통합 27단계 통과) | 1 |
 - T035 | P10 | devops(Manager 직접) | 공개 베타 배포(서버13 + 임시 터널) | DONE(공개 주소에서 어르신 주문→승인→테스트 결제→가게→배달→도착 통과) | 1 | deploy/run_beta.sh, tests/web/e2e_public*.py
+
+## 6차 (2026-12-05) — CEO 추가 지시(D30~D32)
+- T036 | P5 | backend-engineer | 아동 간편 주문·구성원별 메뉴 설정·데모 가족 4명 | DOING | 1 |
+- T037 | P6 | backend-engineer(+voice) | 식사 후 별점 요청·0~5점·별점 반영 추천 | DOING | 1 |
+- T038 | P5 | frontend-engineer | 아동 간편 주문 화면·여러 구성원 관리·별점 화면 | DOING | 1 |
