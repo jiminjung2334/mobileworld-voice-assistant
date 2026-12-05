@@ -227,6 +227,15 @@ flowchart TD
   <div class="step mgr"><div class="who"><b>Manager</b><span class="tag t-mgr">배포·확인</span></div><p>서버13에 운영 설정(쿠키 보안, 데모 운영자 끔, 운영자 비밀번호는 서버 파일에만)으로 띄우고 임시 터널로 공개. 공개 주소에서 전체 흐름을 직접 실행: 어르신 추천 → 주문 → 보호자 승인 → 모의 결제창 승인 → 가게 접수·조리 → 테스트 배달 → <b>도착(delivered)</b>, 화면 JS 오류 0.</p></div>
 </div>
 
+<h3>CEO 추가 지시 반영 (12/5 오후)</h3>
+<div class="chain">
+  <div class="step ceo"><div class="who"><b>CEO</b><span class="tag t-ceo">지시</span></div><p>아동도 간편 주문, 가입 유형별 메뉴, 보호자가 여러 어르신·아동을 각각 다른 한도·메뉴로 관리, 식사 후 알림·음성으로 0~5 별점, 별점 높은 메뉴는 다른 사람에게 더 추천.</p></div>
+  <div class="arrow">Manager가 결정 D30~D32로 기록하고 3명 동시 투입</div>
+  <div class="step"><div class="who"><b>backend-engineer ×2 · frontend-engineer</b><span class="tag t-agent">개발</span></div><p>아동 간편 주문(한도 안 바로 결제, 초과 시 보호자 승인), 어르신 빼는 메뉴, 데모 가족 어르신 2·아동 2, 식사 후 별점 요청(데모 1분), 별점 반영 추천, 아동 얼굴 그림 별점, 보호자 구성원 카드 화면. 서버 테스트 455 통과.</p></div>
+  <div class="arrow">Manager가 두 서버 담당의 결과를 화면 담당에게 메시지로 전달, 아동 금액 표시 충돌은 D33으로 조정</div>
+  <div class="step mgr"><div class="who"><b>Manager</b><span class="tag t-mgr">재배포·확인</span></div><p>공개 서버를 새 버전으로 다시 띄우고 공개 주소에서 확인: 아이(하늘) 추천 → 주문 → 바로 결제 → 가게 → 테스트 배달 → 도착 → 1분 뒤 별점 요청 도착 → 별 5개 저장.</p></div>
+</div>
+
 <h2>4. Manager가 직접 개입한 지점</h2>
 <div class="tbl"><table>
 <thead><tr><th>상황</th><th>Manager가 한 일</th></tr></thead>
