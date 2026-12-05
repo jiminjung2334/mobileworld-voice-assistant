@@ -51,3 +51,7 @@
 - T036 | P5 | backend-engineer | 아동 간편 주문·구성원별 메뉴 설정·데모 가족 4명 | DONE(전체 455 통과, 하늘 바로 결제·별 승인 흐름 실측) | 1 |
 - T037 | P6 | backend-engineer(+voice) | 식사 후 별점 요청·0~5점·별점 반영 추천 | DONE(부분: 리뷰 14·음성 32 통과, 음성 연결 분기 1곳 남음) | 1 |
 - T038 | P5 | frontend-engineer | 아동 간편 주문 화면·여러 구성원 관리·별점 화면 | DONE(child 12·senior 19·guardian 37·app 16 통과) | 1 |
+
+## 7차 (2026-12-05) — CEO 추가 지시(D34)
+- T039 | P5 | backend-engineer | 같은 메뉴 여러 개 주문 시 보호자 승인(서버) | IN_PROGRESS | 1 |
+- T040 | P5 | frontend-engineer | 같은 메뉴 여러 개 승인 화면·한도 탭 입력·캡처 | IN_PROGRESS | 1 |
