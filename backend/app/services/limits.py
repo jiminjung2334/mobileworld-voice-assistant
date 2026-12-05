@@ -11,7 +11,8 @@
   사용액에는 들어간다(다음 주문의 남은 한도가 준다).
 - 차단(승인 요청 없음, D17): 결제 권한 해제 → 일시 중지 → 주문 가능 시간 밖 → 허용 안 된 가게 → 허용 안 된 메뉴 → 다시 요청 대기.
   금액 한도(건당·하루·주·월) 초과는 over_limit_action 이 block 이면 차단, 기본(request_approval)이면 승인 요청.
-- 승인 이유: child_always(미취학은 항상, 저학년은 자동 승인을 켜지 않았으면) / threshold(기준 금액 이상, 어르신의 '항상 승인' 포함)
+- 승인 이유(D30 — 12/5 부터 미취학 '항상 승인'을 대체): child_always(아이에게 보호자가 '주문마다 내 허락 받기'를 켰을 때)
+  / threshold(기준 금액 이상, 어르신의 '주문마다 허락 받기' 포함)
   / over_limit / payment_request(무인 결제를 쓸 수 없어 보호자가 직접 결제).
 - **열린 결정 1(이 담당이 확정)**: 한도를 한 번도 정하지 않은 어르신은 금액 한도 없음으로 본다(주문을 막지 않는다).
   다만 무인 결제 동의가 없으면 payment_request 승인이 필요하므로 보호자 확인 없이 결제되지는 않는다.
@@ -44,7 +45,7 @@ PERIODS = ("daily", "weekly", "monthly")
 
 # ---------------------------------------------------------------------------- 설정 읽기
 def settings_row(conn, member_user_id: int) -> dict:
-    """구성원의 한도 설정(줄이 없으면 기본값). 미취학은 always_require_approval 이 항상 1."""
+    """구성원의 한도 설정(줄이 없으면 기본값). always_require_approval = '주문마다 내 허락 받기'(D30, 기본 꺼짐, 미취학도 끌 수 있다)."""
     u = conn.execute("SELECT role, child_age_band FROM users WHERE id = ?", (member_user_id,)).fetchone()
     r = conn.execute("SELECT * FROM spending_limits WHERE member_user_id = ?", (member_user_id,)).fetchone()
     if r:
@@ -58,9 +59,6 @@ def settings_row(conn, member_user_id: int) -> dict:
     d["exists"] = r is not None
     d["preschool"] = bool(u and u["role"] == "child" and u["child_age_band"] == "preschool")
     d["is_child"] = bool(u and u["role"] == "child")
-    if d["preschool"]:
-        d["always_require_approval"] = 1
-        d["auto_approve_within_limits"] = 0
     d["allowed_hours"] = json.loads(d["allowed_hours_json"]) if d.get("allowed_hours_json") else None
     return d
 
@@ -74,19 +72,32 @@ def allowed_menu_list(conn, member_user_id: int) -> list[int]:
                                        (member_user_id,))]
 
 
+def excluded_menu_set(conn, member_user_id: int) -> set:
+    """보호자가 뺀 메뉴(D31). 허용 목록 모드와 상관없이 항상 막힌다."""
+    return {r[0] for r in conn.execute("SELECT menu_id FROM limit_excluded_menus WHERE member_user_id = ?", (member_user_id,))}
+
+
 def allowed_menu_ids(conn, user_id: int, restaurant_id: int | None = None) -> set | None:
-    """보호자가 허용한 메뉴 id 집합. 제한이 없으면 None(계약 3.1)."""
+    """보호자가 허용한 메뉴 id 집합. 제한이 없으면 None(계약 3.1).
+    허용 목록 모드면 (허용 목록 − 빼는 메뉴), 모드가 'all' 인데 빼는 메뉴가 있으면 (전체 메뉴 − 빼는 메뉴)."""
     r = conn.execute("SELECT menus_mode FROM spending_limits WHERE member_user_id = ?", (user_id,)).fetchone()
+    excluded = excluded_menu_set(conn, user_id)
     if not r or r[0] != "allowlist":
-        return None
+        if not excluded:
+            return None
+        sql, params = "SELECT id FROM menus WHERE deleted_at IS NULL", []
+        if restaurant_id is not None:
+            sql += " AND restaurant_id = ?"
+            params.append(restaurant_id)
+        return {x[0] for x in conn.execute(sql, params)} - excluded
     sql = "SELECT a.menu_id FROM limit_allowed_menus a"
-    params: list = [user_id]
+    params = [user_id]
     if restaurant_id is not None:
         sql += " JOIN menus m ON m.id = a.menu_id WHERE a.member_user_id = ? AND m.restaurant_id = ?"
         params.append(restaurant_id)
     else:
         sql += " WHERE a.member_user_id = ?"
-    return {x[0] for x in conn.execute(sql, params)}
+    return {x[0] for x in conn.execute(sql, params)} - excluded
 
 
 # ---------------------------------------------------------------------------- 기간·시간
@@ -238,6 +249,8 @@ def _evaluate(conn, *, user_id: int, placed_by_user_id: int, restaurant_id: int,
         out["block"] = "restaurant_not_allowed"
     elif s["menus_mode"] == "allowlist" and not set(menu_ids or ()) <= set(allowed_menu_list(conn, user_id)):
         out["block"] = "menu_not_allowed"
+    elif set(menu_ids or ()) & excluded_menu_set(conn, user_id):
+        out["block"] = "menu_not_allowed"
     elif s["re_request_wait_min"] and s["is_child"]:
         last = conn.execute("""SELECT max(responded_at) FROM approval_requests WHERE requester_user_id = ? AND status = 'rejected'""",
                             (user_id,)).fetchone()[0]
@@ -251,7 +264,8 @@ def _evaluate(conn, *, user_id: int, placed_by_user_id: int, restaurant_id: int,
             return out
         out["over_limit"] = True
         out["reasons"].append("over_limit")
-    if s["is_child"] and (s["preschool"] or not s["auto_approve_within_limits"]):
+    # D30: 아이도 한도 안이면 바로 주문. 보호자가 '주문마다 내 허락 받기'를 켠 구성원만 매번 승인(아이 child_always, 어르신 threshold)
+    if s["is_child"] and s["always_require_approval"]:
         out["reasons"].insert(0, "child_always")
     elif not s["is_child"] and s["always_require_approval"]:
         out["reasons"].append("threshold")
@@ -382,10 +396,12 @@ def settings_view(conn, member) -> dict:
     return {"member_id": member["id"], "member_user_id": member["user_id"],
             "per_order_max": s["per_order_max"], "daily_max": s["daily_max"], "weekly_max": s["weekly_max"], "monthly_max": s["monthly_max"],
             "approval_threshold": s["approval_threshold"], "always_require_approval": bool(s["always_require_approval"]),
-            "always_require_approval_locked": s["preschool"], "auto_approve_within_limits": bool(s["auto_approve_within_limits"]),
+            "require_approval_each_order": bool(s["always_require_approval"]),
+            "always_require_approval_locked": False, "auto_approve_within_limits": bool(s["auto_approve_within_limits"]),
             "over_limit_action": s["over_limit_action"], "allowed_hours": s["allowed_hours"],
             "restaurants_mode": s["restaurants_mode"], "allowed_restaurant_ids": sorted(allowed_restaurant_set(conn, member["user_id"])),
             "menus_mode": s["menus_mode"], "allowed_menu_ids": allowed_menu_list(conn, member["user_id"]),
+            "excluded_menu_ids": sorted(excluded_menu_set(conn, member["user_id"])),
             "paused": bool(s["paused"]), "payment_revoked_at": s["payment_revoked_at"], "approval_ttl_min": int(s["approval_ttl_min"]),
             "re_request_wait_min": int(s["re_request_wait_min"]), "week_start": int(s["week_start"]), "updated_at": s["updated_at"]}
 
@@ -394,7 +410,8 @@ def settings_view(conn, member) -> dict:
 MONEY_FIELDS = ("per_order_max", "daily_max", "weekly_max", "monthly_max", "approval_threshold")
 MAX_MONEY = 10_000_000
 EDITABLE = MONEY_FIELDS + ("always_require_approval", "auto_approve_within_limits", "over_limit_action", "allowed_hours",
-                           "restaurants_mode", "menus_mode", "allowed_restaurant_ids", "allowed_menu_ids", "paused",
+                           "restaurants_mode", "menus_mode", "allowed_restaurant_ids", "allowed_menu_ids", "excluded_menu_ids", "paused",
+                           "require_approval_each_order",
                            "payment_revoked_at", "approval_ttl_min", "re_request_wait_min", "week_start")
 
 
@@ -445,6 +462,11 @@ def apply_changes(conn, actor, member, body: dict) -> list[str]:
     uid = member["user_id"]
     cur = settings_row(conn, uid)
     sets: dict = {}
+    if "require_approval_each_order" in body:          # D30 화면 이름 = always_require_approval
+        if "always_require_approval" in body and body["always_require_approval"] != body["require_approval_each_order"]:
+            raise _bad("require_approval_each_order", "always_require_approval 과 값이 달라요")
+        body = dict(body)
+        body["always_require_approval"] = body.pop("require_approval_each_order")
     for k in MONEY_FIELDS:
         if k in body:
             v = body[k]
@@ -456,8 +478,6 @@ def apply_changes(conn, actor, member, body: dict) -> list[str]:
             if not isinstance(body[k], bool):
                 raise _bad(k)
             sets[k] = int(body[k])
-    if cur["preschool"] and (sets.get("always_require_approval") == 0 or sets.get("auto_approve_within_limits") == 1):
-        raise errors.conflict("preschool_approval_locked", "미취학 아이의 주문은 항상 보호자가 확인해요. 이 설정은 끌 수 없어요")
     if "over_limit_action" in body:
         if body["over_limit_action"] not in ("block", "request_approval"):
             raise _bad("over_limit_action")
@@ -480,12 +500,13 @@ def apply_changes(conn, actor, member, body: dict) -> list[str]:
             raise _bad("payment_revoked_at", "결제 권한 해제는 revoke-payment 로 해 주세요. 다시 켜려면 null 을 보내요")
         sets["payment_revoked_at"] = None
     menu_ids = _ids(conn, "allowed_menu_ids", body["allowed_menu_ids"], "menus") if "allowed_menu_ids" in body else None
+    excl_ids = _ids(conn, "excluded_menu_ids", body["excluded_menu_ids"], "menus") if "excluded_menu_ids" in body else None
     rest_ids = _ids(conn, "allowed_restaurant_ids", body["allowed_restaurant_ids"], "restaurants") if "allowed_restaurant_ids" in body else None
     now = clock.now_iso()
     if not cur["exists"]:
         conn.execute("""INSERT INTO spending_limits(member_user_id, family_id, always_require_approval, approval_ttl_min, week_start,
                         set_by_user_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)""",
-                     (uid, member["family_id"], 1 if cur["preschool"] else 0, int(cur["approval_ttl_min"]), int(cur["week_start"]),
+                     (uid, member["family_id"], 0, int(cur["approval_ttl_min"]), int(cur["week_start"]),
                       actor.user_id, now, now))
     if sets:
         cols = ", ".join(f"{k} = ?" for k in sets)
@@ -498,6 +519,9 @@ def apply_changes(conn, actor, member, body: dict) -> list[str]:
         conn.execute("DELETE FROM limit_allowed_menus WHERE member_user_id = ?", (uid,))
         conn.executemany("INSERT INTO limit_allowed_menus(member_user_id, menu_id, sort_order) VALUES (?,?,?)",
                          [(uid, m, i) for i, m in enumerate(menu_ids)])
+    if excl_ids is not None:
+        conn.execute("DELETE FROM limit_excluded_menus WHERE member_user_id = ?", (uid,))
+        conn.executemany("INSERT INTO limit_excluded_menus(member_user_id, menu_id, created_at) VALUES (?,?,?)", [(uid, m, now) for m in excl_ids])
     if rest_ids is not None:
         conn.execute("DELETE FROM limit_allowed_restaurants WHERE member_user_id = ?", (uid,))
         conn.executemany("INSERT INTO limit_allowed_restaurants(member_user_id, restaurant_id) VALUES (?,?)", [(uid, r) for r in rest_ids])

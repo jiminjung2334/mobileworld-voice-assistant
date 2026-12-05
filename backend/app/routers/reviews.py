@@ -1,4 +1,4 @@
-"""리뷰 API(계약 10절). 소유: backend-engineer (T021)."""
+"""리뷰 API(계약 10절). 소유: backend-engineer (T021, T037 — D32 별점 요청·0점·어르신·아동 평가)."""
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends
@@ -34,6 +34,11 @@ def list_reviews(restaurant_id: int, limit: int | None = None, before: int | Non
 def create_review(order_id: str, body: ReviewIn, conn=Depends(deps.get_db), actor: Actor = Depends(deps.current_actor)):
     with tx(conn):
         return reviews.create(conn, actor, order_id, body.rating, body.body)
+
+
+@router.get("/reviews/pending")
+def pending_reviews(conn=Depends(deps.get_db), actor: Actor = Depends(deps.current_actor)):
+    return reviews.pending(conn, actor)
 
 
 @router.patch("/reviews/{review_id}")

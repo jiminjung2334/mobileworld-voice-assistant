@@ -20,6 +20,7 @@ class _Body(BaseModel):
 class MenusIn(_Body):
     menus_mode: str
     menu_ids: list[int] = []
+    excluded_menu_ids: list[int] | None = None      # D31 빼는 메뉴(어르신·아이 모두). 안 보내면 그대로 둔다
 
 
 class RestaurantsIn(_Body):
@@ -69,7 +70,10 @@ def put_limits(member_id: int, body: dict = Body(...), conn=Depends(deps.get_db)
 @router.put("/family/members/{member_id}/limits/allowed-menus")
 def put_menus(member_id: int, body: MenusIn, conn=Depends(deps.get_db), actor: Actor = Depends(guardian)):
     m = _member(conn, actor, member_id, active=False)
-    _save(conn, actor, m, {"menus_mode": body.menus_mode, "allowed_menu_ids": body.menu_ids}, "allowed_menus")
+    change = {"menus_mode": body.menus_mode, "allowed_menu_ids": body.menu_ids}
+    if body.excluded_menu_ids is not None:
+        change["excluded_menu_ids"] = body.excluded_menu_ids
+    _save(conn, actor, m, change, "allowed_menus")
     return {"limits": limits.settings_view(conn, m)}
 
 

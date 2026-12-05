@@ -14,6 +14,8 @@ from app.services import approvals, payments
 
 
 def _child_order(api, db, band="preschool", consent=None, limits_body=None):
+    # D30(T036): 미취학 '항상 승인'이 없어졌다 → 이 파일의 승인 흐름은 보호자가 '주문마다 내 허락 받기'를 켠 아이로 본다
+    limits_body = {"require_approval_each_order": True} if limits_body is None else limits_body
     fam, g, c, rid, mid = setup_member(api, child_band=band, consent=consent, limits_body=limits_body)
     o = place(api, db, c.user_id, rid, [(mid, 1)])
     return fam, g, c, rid, mid, o

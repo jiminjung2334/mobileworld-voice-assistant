@@ -40,21 +40,21 @@ def test_review_requires_completed_order_and_owner(api):
     other = api.general()
     assert other.post(f"/api/orders/{o2['public_id']}/review", json={"rating": 5}).status_code == 404
     assert u2.post("/api/orders/ord_nope/review", json={"rating": 5}).status_code == 404
-    for bad in ({"rating": 0}, {"rating": 6}, {"rating": 3, "body": "가" * 501}, {"rating": 3, "photo": "x"}):
+    for bad in ({"rating": -1}, {"rating": 6}, {"rating": 3, "body": "가" * 501}, {"rating": 3, "photo": "x"}):     # 0 은 허용(D32)
         assert u2.post(f"/api/orders/{o2['public_id']}/review", json=bad).status_code == 400, bad
     rv = u2.ok("POST", f"/api/orders/{o2['public_id']}/review", 201, json={"rating": 5})["review"]
     assert rv["is_demo"] is False and rv["body"] is None
 
 
-def test_guardian_reviews_order_placed_for_member_senior_cannot(api):
+def test_member_reviews_order_placed_by_guardian(api):
+    """D32(T037): 보호자가 대신 주문한 구성원 주문은 구성원(어르신)이 평가한다. 보호자는 그 주문을 평가하지 않는다."""
     fam = api.family(seniors=1)
     g, s = fam.guardian, fam.seniors[0]
     rid = api.restaurant()
     mid = api.menu(rid, "흰죽", 6000, allergens=[])
     o = api.order(s.user_id, rid, [(mid, 1)], status="delivered", placed_by=g.user_id)
-    r = s.post(f"/api/orders/{o['public_id']}/review", json={"rating": 5})
-    assert r.status_code == 403 and err(r) == "forbidden_role"
-    g.ok("POST", f"/api/orders/{o['public_id']}/review", 201, json={"rating": 5})
+    assert g.post(f"/api/orders/{o['public_id']}/review", json={"rating": 5}).status_code == 404
+    s.ok("POST", f"/api/orders/{o['public_id']}/review", 201, json={"rating": 5})
 
 
 def test_edit_delete_and_rewrite(api, client):

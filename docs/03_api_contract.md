@@ -163,7 +163,7 @@
 
 **Approval** `{id, order_id, status: pending|approved|rejected|expired|superseded|canceled, reasons: [child_always|threshold|over_limit|payment_request], amount, requester: {user_id, member_id, display_name}, restaurant: {id, name}, items: [{name, quantity, line_amount}], expires_at, responded_at?, reject_reason_code?, created_at, is_test: true}`
 
-**LimitSettings** `{member_id, member_user_id, per_order_max?, daily_max?, weekly_max?, monthly_max?, approval_threshold?, always_require_approval, always_require_approval_locked, auto_approve_within_limits, over_limit_action: block|request_approval, allowed_hours?: [{days: [0..6], start: "HH:MM", end: "HH:MM"}], restaurants_mode: all|allowlist, allowed_restaurant_ids: [..], menus_mode: all|allowlist, allowed_menu_ids: [..], paused, payment_revoked_at?, approval_ttl_min, re_request_wait_min, week_start, updated_at?}` — 요일 0=월. 미취학은 `always_require_approval: true` 이고 `…_locked: true`(끌 수 없음).
+**LimitSettings** `{member_id, member_user_id, per_order_max?, daily_max?, weekly_max?, monthly_max?, approval_threshold?, always_require_approval, require_approval_each_order, always_require_approval_locked, auto_approve_within_limits, over_limit_action: block|request_approval, allowed_hours?: [{days: [0..6], start: "HH:MM", end: "HH:MM"}], restaurants_mode: all|allowlist, allowed_restaurant_ids: [..], menus_mode: all|allowlist, allowed_menu_ids: [..], excluded_menu_ids: [..], paused, payment_revoked_at?, approval_ttl_min, re_request_wait_min, week_start, updated_at?}` — 요일 0=월. **T036(D30)**: `require_approval_each_order`("주문마다 내 허락 받기") = `always_require_approval` 과 같은 값(둘 중 어느 이름으로 보내도 된다). 기본 꺼짐, 미취학도 끌 수 있다 → `always_require_approval_locked` 는 항상 `false`. `auto_approve_within_limits` 는 더 이상 쓰지 않는다(값은 남김). `excluded_menu_ids` = 빼는 메뉴(D31, 어르신·아이 모두, `menus_mode` 와 상관없이 항상 막힘).
 
 **LimitStatus** `{per_order_max?, daily?: {max, used, remaining}, weekly?: {…}, monthly?: {…}, approval_threshold?, paused, orderable_now, block_code?, next_allowed_at?}`
 
@@ -408,7 +408,8 @@ get_order(conn, order_id) / get_order_by_public_id(conn, "ord_…") / history(co
 | `GET /api/favorites` | general, guardian | — | `{restaurants: [Restaurant]}` | |
 | `PUT /api/favorites/restaurants/{id}` · `DELETE …` | general, guardian | — | `{ok, is_favorite}` | 404 |
 | `GET /api/restaurants/{id}/reviews` | general, guardian, merchant, admin, 로그인 전 | `?limit=&before=` | `{reviews: [Review], rating?: {average, count, is_demo}, has_more}` | 404 |
-| `POST /api/orders/{order_id}/review` | 그 주문의 주인·넣은 사람(general, guardian) | `{rating: 1..5, body?}` | 201 `{review}` | 409 `review_exists` / `order_not_completed`(delivered·picked_up 만 — FR-060), 404 |
+| `POST /api/orders/{order_id}/review` | 그 주문을 **먹은 사람**(`orders.user_id`: general, guardian, senior, child — D32) | `{rating: 0..5, body?}` (아동은 `body` 불가) | 201 `{review}` | 400 `invalid_review`(범위 밖·아동 글), 409 `review_exists` / `order_not_completed`(delivered·picked_up 만 — FR-060), 404(남의 주문) |
+| `GET /api/reviews/pending` | general, guardian, senior, child | — | `{orders: [{order_id, restaurant: {id, name, is_demo}, menu_names, completed_at, can_write_body, rating_range: [0, 5]}]}` 내가 먹은 완료 주문 중 아직 리뷰가 없는 것(최근 30일, 최신이 앞, 최대 20) | 403 `forbidden_role` |
 | `PATCH /api/reviews/{id}` · `DELETE …` | 쓴 사람 | `{rating?, body?}` | `{review}` / `{ok}` | 404 |
 | `GET /api/health-conditions` | 누구나 | — | `{conditions: [{id, label, note, limits, require_tags, basis, sources}], disclaimer, is_medical_standard: false}` | |
 
@@ -417,6 +418,16 @@ get_order(conn, order_id) / get_order_by_public_id(conn, "ord_…") / history(co
   운영 설정 `candidate_public`(19절, 기본 켜짐)을 끄면 candidate 는 공개 목록·상세·검색에서 빠지고(404) 운영자 화면에서만 보인다.
 - 값이 비어 있으면(`null`) "확인된 정보가 없어요"로 보인다. 가격·영업시간은 조사 시점(`verified_date`) 값이라고 알린다.
 - 리뷰는 배달·포장이 끝난 **실제 주문 1건에 1개**. 주문이 없는 가게에는 리뷰도 평점도 없다(`rating: null`). 데모 가게의 리뷰는 `is_demo: true` 로 표시.
+
+T037 반영(결정 D32 — 식사 후 별점)
+- 별점은 **0~5개(0 허용)**. 평가하는 사람은 그 주문을 먹은 사람이다(보호자가 대신 주문한 구성원 주문은 구성원이 평가하고, 보호자는 404). 어르신·아동도 평가한다. 아동은 별점만(글을 보내면 400 `invalid_review`, PATCH 도 같음).
+- **별점 주기 알림** `review.prompt`(이벤트, 알림함에도 보임 — `notify: true`, 제목 "별점을 남겨 주세요"): 배달·포장 완료(`status_changed_at`) 뒤
+  운영 설정 `review_prompt_delay_min`(기본 30분) — 데모 가게 주문은 `review_prompt_demo_delay_min`(기본 1분) — 이 지나면 먹은 사람에게 **한 주문에 한 번** 보낸다(주기 작업 `reviews.prompt`, 20초마다).
+  이미 리뷰가 있거나 완료가 아닌(취소 등) 주문은 보내지 않는다. `review_prompt_max_age_hours`(기본 72시간)보다 오래전에 끝난 주문에는 보내지 않는다(옛 데이터에 한꺼번에 가지 않게). 보낸 기록은 `review_prompts` 표(마이그레이션 110).
+  payload: `{order_id, menu_names: [..], restaurant: {id, name, is_demo}, question: "방금 드신 ○○ 어떠셨어요? 별 0개에서 5개 중에 몇 개 주실래요?", can_write_body, rating_range: [0, 5]}`.
+  화면(어르신·아동)은 이 이벤트로 별점 화면을 띄우고, 음성 세션이 있으면 먼저 묻는다(18절).
+- 가게 평균(`rating.average`)은 0점도 포함한 단순 평균(기존 rating 칸 그대로). 메뉴별 별점은 16절(추천)에서만 쓴다.
+- 운영 설정 이름(`review_prompt_delay_min`, `review_prompt_demo_delay_min`, `review_prompt_max_age_hours`, `review_popularity_weight`, `review_popularity_prior`, `review_reason_min_count`)은 `app_settings` 표에서 읽고, 줄이 없으면 기본값. 운영자 화면(`PUT /api/admin/settings`)에서 바꾸는 길은 아직 없다(`core/runtime_settings` 에 이름 추가 — 변경 요청 T037).
 
 T033 반영(변경 요청 T021)
 - `GET /api/menus/{id}` 는 로그인 전에도 된다(가게 상세가 이미 메뉴를 공개하므로).
@@ -434,14 +445,20 @@ T033 반영(변경 요청 T021)
 
 | 방식·주소 | 역할 | 요청 | 응답 | 오류 |
 |---|---|---|---|---|
-| `GET /api/cart` | general, senior, guardian | `?for_user_id=` | `{cart: Cart}` 비어 있으면 `items: []`. **주문 전 확인 화면은 이 응답을 그린다**(담긴 음식·수량·총액·배달비·남은 한도·승인 필요 여부) | 404 |
-| `POST /api/cart/quick` | senior, guardian(+`for_user_id`), general | `{for_user_id?, menu_id, quantity?: 1}` | `{cart: Cart}` 장바구니를 비우고 그 메뉴 하나(옵션은 기본값)를 담은 뒤 확인 화면용 Cart 를 준다 — **어르신의 "추천 메뉴 한 번 누르기"** | 409 `restaurant_not_orderable` / `menu_unavailable` / `sold_out` / `price_unknown` / `allergy_blocked` / `allergy_unknown` / `health_blocked` / `menu_not_allowed` |
+| `GET /api/cart` | general, senior, guardian, **child(T036)** | `?for_user_id=` | `{cart: Cart}` 비어 있으면 `items: []`. **주문 전 확인 화면은 이 응답을 그린다**(담긴 음식·수량·총액·배달비·남은 한도·승인 필요 여부) | 404 |
+| `POST /api/cart/quick` | senior, guardian(+`for_user_id`), general, **child(T036 — 수량 1만)** | `{for_user_id?, menu_id, quantity?: 1}` | `{cart: Cart}` 장바구니를 비우고 그 메뉴 하나(옵션은 기본값)를 담은 뒤 확인 화면용 Cart 를 준다 — **어르신·아이의 "추천 메뉴 한 번 누르기"** | 409 `restaurant_not_orderable` / `menu_unavailable` / `sold_out` / `price_unknown` / `allergy_blocked` / `allergy_unknown` / `health_blocked` / `menu_not_allowed` |
 | `PUT /api/cart` | 같음 | `{for_user_id?, fulfillment?, address_id?, user_coupon_id?(null=빼기), request_note?}` | `{cart}` | 400, 403(어르신은 `address_id`·`request_note` 변경 불가), 404, 409 `coupon_not_applicable` |
 | `POST /api/cart/items` | 같음 | `{for_user_id?, menu_id, quantity: 1..20, option_ids: [..], replace?: false}` | 201 `{cart}` | 409 `cart_restaurant_mismatch`(다른 가게 메뉴 — `replace: true` 로 다시 보내면 비우고 담는다), 409 `restaurant_not_orderable` / `menu_unavailable` / `sold_out` / `price_unknown` / `allergy_blocked`, 400 `option_invalid` |
 | `PATCH /api/cart/items/{item_id}` | 같음 | `{quantity?, option_ids?}` | `{cart}` | 400, 404 |
 | `DELETE /api/cart/items/{item_id}` · `DELETE /api/cart` | 같음 | `?for_user_id=` | `{cart}` | 404 |
 
-어르신·아이 화면에는 장바구니 화면이 따로 없다(D23). 서버 장바구니는 안에서만 쓰이고, 어르신은 `POST /api/cart/quick` → 확인 화면(`Cart`) → `POST /api/orders` 로 간다. 아이는 11.3.
+어르신·아이 화면에는 장바구니 화면이 따로 없다(D23). 서버 장바구니는 안에서만 쓰이고, 어르신과 **아이(D30, T036)** 는 `POST /api/cart/quick` → 확인 화면(`Cart`) → `POST /api/orders` 로 간다. 아이는 `PUT /api/cart`·`/api/cart/items`·`DELETE` 를 쓸 수 없다(403).
+
+**아이 간편 주문(D30, T036)**
+- 아이가 고를 수 있는 메뉴 = 보호자가 그 아이에게 고른 메뉴(`limit_allowed_menus`, 빼는 메뉴 제외)만. 고른 것이 없으면 아무것도 주문할 수 없다(`menu_not_allowed`). 알레르기 정보 없는 메뉴는 아이에게 항상 막힌다(`allergy_unknown`).
+- 서버 검사: 허용 메뉴 → 주문 가능 시간·일시 중지·결제 권한(3.1 차단 코드) → 알레르기 → 한도. 한도 안이고 '주문마다 내 허락 받기'가 꺼져 있고 보호자의 무인 결제 동의가 있으면 **승인 없이 바로 결제(모의 PG)** → `next.action: "none"`.
+  한도를 넘거나(`over_limit`) '주문마다 내 허락 받기'가 켜져 있거나(`child_always`) 무인 결제 동의가 없으면(`payment_request`) `awaiting_approval` → `next.action: "wait_approval"`.
+- 아이에게 가는 `Cart` 에는 `limit.remaining`·`limit.payment_mode`·`coupon` 이 없다. 메뉴 가격·합계는 있다(추천 카드와 같다).
 
 `Cart.checks.problems[].code`: `cart_empty` `restaurant_closed` `restaurant_not_orderable` `sold_out` `menu_unavailable` `below_minimum`(+`shortfall`) `address_required` `out_of_service_area` `delivery_unavailable` `pickup_unavailable` `allergy_blocked` `allergy_unknown` `health_blocked` `order_in_progress` + 3.1 의 한도 코드. `can_order: false` 면 주문 버튼을 막고 `message` 를 보인다.
 
@@ -449,11 +466,11 @@ T033 반영(변경 요청 T021)
 
 | 방식·주소 | 역할 | 요청 | 응답 | 오류 |
 |---|---|---|---|---|
-| `POST /api/orders` | general, senior, guardian | 헤더 `Idempotency-Key`. `{for_user_id?, confirm: true, acknowledge_unknown_allergy?: false}` — 내용은 서버의 장바구니에서 읽는다 | 201 `{order: Order, next: {action: "none"\|"wait_approval"\|"wait_guardian_payment"\|"open_checkout", payment_id?, approval_id?}}` | 400 `confirm_required` / `idempotency_key_required`, 409 위 `checks` 코드 전부 + 3.1 한도 코드, 409 `allergy_unknown`(아래) |
-| `GET /api/orders` | general, senior, guardian(+`for_user_id`: 연결된 구성원 — 접근 기록이 남는다), admin 은 19절 | `?for_user_id=&active=true&status=&from=&to=&limit=&before=` | `{orders: [Order(짧게)], has_more}` | 403 `link_not_active`, 404 |
+| `POST /api/orders` | general, senior, guardian, **child(T036)** | 헤더 `Idempotency-Key`. `{for_user_id?, confirm: true, acknowledge_unknown_allergy?: false}` — 내용은 서버의 장바구니에서 읽는다 | 201 `{order: Order, next: {action: "none"\|"wait_approval"\|"wait_guardian_payment"\|"open_checkout", payment_id?, approval_id?}}` | 400 `confirm_required` / `idempotency_key_required`, 409 위 `checks` 코드 전부 + 3.1 한도 코드, 409 `allergy_unknown`(아래) |
+| `GET /api/orders` | general, senior, guardian(+`for_user_id`: 연결된 구성원 — 접근 기록이 남는다), child(본인만, T036), admin 은 19절 | `?for_user_id=&active=true&status=&from=&to=&limit=&before=` | `{orders: [Order(짧게)], has_more}` | 403 `link_not_active`, 404 |
 | `GET /api/orders/active` | 같음 | `?for_user_id=` | `{orders: [Order]}` 진행 중인 것 | |
 | `GET /api/orders/{id}` | 주문의 주인·넣은 사람·결제 책임자·연결된 보호자 | — | `{order: Order}` | 404 |
-| `POST /api/orders/{id}/cancel` | 주인·넣은 사람·연결된 보호자 | `Idempotency-Key`. `{reason_code?: "changed_mind"\|"wrong_order"\|"too_long"\|"etc", reason_text?}` | `{order, result: "canceled"\|"cancel_requested"}` — 접수 전(`cancel_mode: direct`): 바로 취소, 결제했으면 `refund_pending: true` 이고 전액 환불이 시작된다 / 접수 뒤(`request`): 취소 **요청**이 접수되고(`cancel_request.status: pending`) 음식점·운영자가 승인하면 취소된다 | 409 `cannot_cancel`(조리 시작 뒤 — `message` 가 이유와 다음 방법 "문의 남기기·보호자에게 도움 요청"을 말한다), 409 `cancel_already_requested` |
+| `POST /api/orders/{id}/cancel` | 주인·넣은 사람·연결된 보호자(아이 주인은 접수 전 `direct` 만 — 그 뒤는 409 `cannot_cancel`, T036) | `Idempotency-Key`. `{reason_code?: "changed_mind"\|"wrong_order"\|"too_long"\|"etc", reason_text?}` | `{order, result: "canceled"\|"cancel_requested"}` — 접수 전(`cancel_mode: direct`): 바로 취소, 결제했으면 `refund_pending: true` 이고 전액 환불이 시작된다 / 접수 뒤(`request`): 취소 **요청**이 접수되고(`cancel_request.status: pending`) 음식점·운영자가 승인하면 취소된다 | 409 `cannot_cancel`(조리 시작 뒤 — `message` 가 이유와 다음 방법 "문의 남기기·보호자에게 도움 요청"을 말한다), 409 `cancel_already_requested` |
 | `POST /api/orders/{id}/ack` | 주인 | — | `{order}` `acknowledged_at` 기록("확인했어요") | 409 `not_arrived` |
 | `POST /api/orders/{id}/reorder` | 주인·넣은 사람 | `{replace?: false}` | `{cart: Cart, skipped: [{name, reason}]}` 지금 주문할 수 없는 항목은 빼고 담는다 | 409 `cart_restaurant_mismatch` |
 
@@ -468,8 +485,11 @@ T033 반영(변경 요청 T021)
 - 막힌 주문은 줄을 만들지 않고 `order_failures` 에 남긴다(운영자 화면 19절).
 - 주문 내용은 만든 뒤 바꿀 수 없다. 바꾸려면 취소하고 새로 주문한다(금액이 바뀌면 재승인 — 원문 8.2 는 이렇게 충족).
 - 음성으로 넣은 주문은 `via: "voice"`.
+- **아이 세션(T036)**: `POST /api/orders`·`GET /api/orders`(본인)·`/active`·`/{id}`·`/{id}/cancel`(접수 전)·`/{id}/ack` 를 쓴다. `reorder` 는 403. 아이에게 가는 `Order` 에는 `placed_by` 가 없고 `payment` 는 `{status}` 만, `next.payment_id` 는 `null` 이고 `open_checkout` 은 오지 않는다(아이는 결제창을 열지 않는다).
 
 ### 11.3 아동 요청 ("먹고 싶어요")
+
+> **D30(T036)부터 아이 화면은 11.1 의 간편 주문(`/api/cart/quick` + `/api/orders`)을 쓴다.** 이 절의 API 는 지우지 않고 그대로 둔다(옛 화면·테스트 호환). 승인 규칙은 13절의 새 규칙(미취학 항상 승인 없음)을 같이 따른다.
 
 아동은 주문·결제를 하지 않고 **요청**만 한다(아동 UX F1·F2). 데이터는 주문과 같은 표를 쓰고, 아동에게는 줄인 모양만 준다.
 
@@ -481,9 +501,9 @@ T033 반영(변경 요청 T021)
 | `GET /api/child/requests/{id}` | child | — | `{request}` | 404 |
 | `POST /api/child/requests/{id}/cancel` | child | — | `{request}` 승인 전(`requested`)에만 | 409 `cannot_cancel` |
 
-- 아동 세션이 부를 수 있는 주문 관련 API 는 이 표뿐이다. `/api/cart` `/api/orders` `/api/approvals` `/api/payments` `/api/addresses`(쓰기) `/api/family/…`(쓰기) `/api/restaurants` 는 403(T-1~T-4, T-9).
+- (T036 이전 규칙 — 지금은 11.1·11.2 의 아이 허용 API 가 더 있다) 아동 세션이 부를 수 있는 주문 관련 API 는 이 표뿐이다. `/api/cart` `/api/orders` `/api/approvals` `/api/payments` `/api/addresses`(쓰기) `/api/family/…`(쓰기) `/api/restaurants` 는 403(T-1~T-4, T-9).
 - 아동 응답에는 금액·결제수단·한도 숫자·보호자 연락처·다른 가족 정보가 없다(T-10). 오류 `message` 도 아동용 짧은 문장이다.
-- 미취학은 항상 승인 필요(설정으로 끌 수 없음). 저학년 자동 승인은 13절 설정(기본 꺼짐).
+- ~~미취학은 항상 승인 필요(설정으로 끌 수 없음). 저학년 자동 승인은 13절 설정(기본 꺼짐).~~ → D30: 모든 아이가 같은 규칙 — 보호자가 '주문마다 내 허락 받기'(`require_approval_each_order`, 기본 꺼짐)를 켜면 매번 승인.
 - 보호자를 재촉하는 API 는 없다(F7).
 
 ### 11.4 쿠폰 (구조)
@@ -561,8 +581,8 @@ T033 반영(변경 요청 T022)
 | 방식·주소 | 역할 | 요청 | 응답 | 오류 |
 |---|---|---|---|---|
 | `GET /api/family/members/{member_id}/limits` | guardian | — | `{limits: LimitSettings, status: LimitStatus}` | 404 |
-| `PUT /api/family/members/{member_id}/limits` | guardian | LimitSettings 의 바꿀 칸 | `{limits, status}` 변경 이력은 감사 기록, 구성원에게 `limits.changed` | 400 `invalid_limits`, 409 `preschool_approval_locked`(미취학의 항상 승인·자동 승인 변경 — T-5), 409 `link_not_active` |
-| `PUT /api/family/members/{member_id}/limits/allowed-menus` | guardian | `{menus_mode, menu_ids: [..]}` | `{limits}` 아동 "허용 음식" | 400, 404 |
+| `PUT /api/family/members/{member_id}/limits` | guardian | LimitSettings 의 바꿀 칸 | `{limits, status}` 변경 이력은 감사 기록, 구성원에게 `limits.changed` | 400 `invalid_limits`, 409 `link_not_active` (`preschool_approval_locked` 는 D30 으로 없어짐) |
+| `PUT /api/family/members/{member_id}/limits/allowed-menus` | guardian | `{menus_mode, menu_ids: [..], excluded_menu_ids?: [..]}` | `{limits}` 구성원(어르신·아이)마다 "허용 음식"·"빼는 음식"(D31). `excluded_menu_ids` 를 안 보내면 그대로 둔다 | 400, 404 |
 | `PUT /api/family/members/{member_id}/limits/allowed-restaurants` | guardian | `{restaurants_mode, restaurant_ids: [..]}` | `{limits}` | 400, 404 |
 | `POST /api/family/members/{member_id}/limits/pause` · `/resume` | guardian | — | `{limits}` 결제 일시 중지 | 404 |
 | `POST /api/family/members/{member_id}/limits/revoke-payment` | guardian | — | `{limits}` 결제 권한 해제(다시 켜려면 `PUT limits` + 동의) | 404 |
@@ -579,7 +599,7 @@ T033 반영(변경 요청 T022)
 - 한도 검사·예약은 주문 만들기와 **같은 트랜잭션**(3.1). 사용액 = 기간 안 예약 중 `held`·`captured` 의 (금액 − 환불액) 합. 기간은 주문 요청 시각의 한국 시간 기준, 주의 시작은 월요일(설정 가능).
 - 승인: 주문당 대기 중 1건. 유효기간 기본 15분(`approval_ttl_min`). 승인·거절은 한 번만 반영된다(두 번 눌러도, 승인과 거절이 동시에 와도). 승인하면 주문 `awaiting_approval → awaiting_payment`, 거절하면 `approval_rejected` + 예약 해제, 만료는 정리 작업이 `approval_expired`.
 - 승인·결제 API 는 보호자만. 어르신·아동 세션은 403(T-1, T-2, P22). 아동은 승인 내용을 볼 수 없다.
-- **기본 동작(D17)**: 금액 한도(건당·하루·주·월)를 넘으면 기본은 **보호자 승인 요청**(`over_limit_action: "request_approval"`, 보호자가 `block` 으로 바꿀 수 있음). 결제 일시 중지·주문 가능 시간 밖·허용되지 않은 음식점/메뉴는 승인 요청 없이 **차단**(3.1 코드). 미취학 아동은 항상 승인.
+- **기본 동작(D17)**: 금액 한도(건당·하루·주·월)를 넘으면 기본은 **보호자 승인 요청**(`over_limit_action: "request_approval"`, 보호자가 `block` 으로 바꿀 수 있음). 결제 일시 중지·주문 가능 시간 밖·허용되지 않은 음식점/메뉴(빼는 메뉴 포함)는 승인 요청 없이 **차단**(3.1 코드). ~~미취학 아동은 항상 승인.~~ D30: 구성원마다 '주문마다 내 허락 받기'(기본 꺼짐)를 켠 경우만 매번 승인(아이 `child_always`, 어르신 `threshold`).
 - **기본값(D18, 운영 설정)**: 승인 유효 15분, 결제 유효 15분, 주 시작 월요일 0시(Asia/Seoul), 환불은 **주문한 날**의 한도를 되살린다.
 - **일반 사용자(D21)**는 본인이 결제하고 가족 한도가 없다 — 이 절의 한도·승인은 가족 구성원(어르신·아이)에게만 적용된다. `GET /api/limits/me` 는 일반 사용자에게 `{status: null}`.
 - 한도를 한 번도 정하지 않은 어르신의 동작(한도 없음으로 볼지)은 payment-engineer 가 확정한다(열린 결정 2).
@@ -643,7 +663,7 @@ T033 반영(변경 요청 T026)
 
 | 방식·주소 | 역할 | 요청 | 응답 | 오류 |
 |---|---|---|---|---|
-| `GET /api/recommendations` | general, senior, guardian(+`for_user_id`) | `?for_user_id=&include_more=true&restaurant_id=` | `{for_user_id, cards: [RecoMenu](최대 3), more: [RecoMenu](최대 6), health_note?, disclaimer, zero_result_reason?, log_id, algorithm_version}` — **어르신 메인 화면은 이 응답만으로 그린다**(D28): 카드마다 메뉴와 음식점 이름이 같이 온다 | 403 `link_not_active`, 404 |
+| `GET /api/recommendations` | general, senior, guardian(+`for_user_id`, 아이 포함), **child(본인, T036)** | `?for_user_id=&include_more=true&restaurant_id=` | `{for_user_id, cards: [RecoMenu](최대 3), more: [RecoMenu](최대 6), health_note?, disclaimer, zero_result_reason?, log_id, algorithm_version}` — **어르신 메인 화면은 이 응답만으로 그린다**(D28): 카드마다 메뉴와 음식점 이름이 같이 온다 | 403 `link_not_active`, 404 |
 | `POST /api/recommendations/feedback` | 같음 | `{log_id?, menu_id, action: "selected"\|"rejected"}` | `{ok}` 주문·취소는 서버가 스스로 기록 | 400 |
 | `GET /api/profile` | 본인, guardian(+`for_user_id`: 연결된 구성원) | `?for_user_id=&kind=` | `{items: [ProfileItem], pending_confirmations: [ProfileItem], consent: {health_info: bool, health_info_state: "granted"\|"withdrawn"\|"none"}}` — 건강 정보 동의를 철회했으면 건강·알레르기 항목은 빠진다 | 403 `link_not_active`, 403 `consent_withdrawn`(철회 뒤 `kind` 가 allergy·health_condition·dietary_restriction — T033, S-06) |
 | `POST /api/profile/items` | 본인(아동 제외), guardian(연결된 구성원) | `{for_user_id?, kind, key, value?}` | 201 `{item}` — `source` 는 서버가 정한다(본인 `self_stated`, 보호자 `guardian_entered`). **같은 `kind`+`key` 가 이미 쓰이고 있으면 새 줄을 만들지 않고 그 줄을 갱신**한다(응답 `id` 는 기존 것, 이력은 남음 — T033) | 403 `health_consent_required`(건강 정보 동의 없음 — PR-10), 403 `consent_withdrawn`(철회함), 400 `invalid_item` |
@@ -662,8 +682,12 @@ T033 반영(변경 요청 T026)
   - **막는 쪽은 바로, 푸는 쪽은 확인 뒤**: 확인 대기 중인 알레르기도 주문 검사에서는 막는 데 쓰인다(`effective: true`). 지우거나 완화하는 것은 확인을 거쳐야 반영된다.
   - 건강 정보 동의(`consents.health_info`)가 없으면 저장 API 가 403(PR-10). 공개 베타는 합성 데이터만(PR-01).
 - 충돌·일시적 기분: 옛 값을 지우지 않고 `superseded` 로 남긴다. "오늘은 생선 말고" 같은 말은 `recent_preference`(+`expires_at`)로 두고 장기 선호를 바꾸지 않는다. 한 번의 행동으로 확정하지 않는다(원문 10.2).
-- 아동에게는 행동 기반 개인화 추천을 하지 않는다. 보호자가 만든 허용 목록 순서 그대로(아동 UX 4절) — 아동은 이 절의 API 를 쓸 수 없다(403).
+- 아동에게는 행동 기반 개인화 추천을 하지 않는다(아이 요청에서는 행동 항목을 만들지 않는다). **T036(D30·D31)**: 아이도 `GET /api/recommendations` 를 쓴다 — 후보는 보호자가 그 아이에게 고른 메뉴(빼는 메뉴·알레르기 정보 없는 메뉴 제외)뿐이고, 순서는 보호자가 넣은 아이 선호(`category_pref`·`tag_pref`)·보호자가 정한 순서(`guardian_order` 요소)·별점(T037)으로 정한다. 카드 `reason` 은 아이 말투("엄마 아빠가 골라 준 음식이야"). 카드에는 사진·음식점 이름·가격이 있다. 아이는 `for_user_id` 로 다른 사람 것을 볼 수 없다(404). 어르신은 보호자가 정한 허용·빼는 메뉴(`allowed_menu_ids`)를 따른다.
 - 음성 비서는 이 절의 서비스 함수를 직접 부른다(18절). 메모리 읽기는 삭제된 것을 뺀 것만.
+- **별점 반영(D32, T037)**: ⑥ 뒤에 점수 요소 `popularity` 를 더한다. 메뉴별 평점 = **다른 사용자 리뷰만**(추천받는 사람 본인 리뷰 제외, 상태 visible, 주문 1건의 별점은 그 주문에 담긴 메뉴마다 1표),
+  표본 보정 평균 `(C·m + Σr)/(C + n)`(C = `review_popularity_prior` 기본 5, m = 같은 조건의 전체 평균). 요소 값 = `(보정 평균 − m) × review_popularity_weight`(기본 1.0) — 리뷰가 없는 메뉴는 0, 평균보다 낮으면 감점.
+  `recommendation_logs.candidates_json` 의 요소 값에 `{avg, n, adjusted, global_mean, is_demo, weight, reason}` 을 남긴다. 이 요소가 가장 큰 이유이고 표본이 `review_reason_min_count`(기본 3)개 이상이며 평균보다 높을 때만
+  카드 `reason` = "다른 분들이 좋아했어요(★4.6, 12명)"(데모 리뷰가 섞이면 끝에 "(데모 리뷰)"). 데모 리뷰도 계산에 넣는다.
 
 T033 반영
 - `value` 를 안 주거나 `true` 를 주면 `null` 로 저장한다("있음"은 항목이 있다는 것으로 충분 — 화면에 'true' 가 보이지 않게). 글자는 앞뒤 공백을 지운다. 민감 항목의 `false` 는 "이제 없음"(LLM 제안·확인 뒤 반영)에만 쓴다.
@@ -730,7 +754,12 @@ T033 반영(변경 요청 T028)
 | `get_approval_status` / `prepare_approval_response` → `respond_approval`(보호자) | 13절 |
 | `get_settings` / `prepare_settings_change` → `apply_settings_change` | 16절 개인화 항목·7절 화면 설정. 건강·알레르기는 확인 대기로만 |
 | 메모리 읽기·쓰기 제안 | 16절(`llm_inferred`, 민감 항목은 `pending_confirmation`) |
+| `rate_order(order_id?, stars 0..5)` | `POST /api/orders/{id}/review`(`order_id` 없으면 `GET /api/reviews/pending` 의 첫 주문). **확인 질문 없이 바로 저장**(돈이 오가지 않음 — D32) |
 | `open_screen` | 서버 호출 아님 → `ui` 메시지 |
+
+별점 묻기(D32, T037): 화면이 `review.prompt` 이벤트를 받으면 음성 세션이 먼저 "방금 드신 ○○ 어떠셨어요? 별 0개에서 5개 중에 몇 개 주실래요?"라고 묻는다(`say` 에 `expects: "stars"`).
+다음 말에서 숫자를 규칙으로 알아들으면(LLM 없이 — "별 네 개", "4개", "다섯", "0점") `rate_order` 로 저장한다. "나중에"면 저장하지 않고, 두 번 못 알아들으면 평소 대화로 넘어간다.
+세션 함수는 `VoiceSession.ask_review(emit, payload)`. 웹소켓 올림 메시지 `{"type": "review_prompt", "order_id"?}` 로 이 함수를 부르는 연결은 `routers/voice.py` 에 아직 없다(변경 요청 T037).
 
 오류 봉투의 코드는 이 문서의 오류 코드를 그대로 쓴다(예: `limit_daily_exceeded`, `restaurant_not_orderable`, `allergy_unknown`, `approval_expired`). 서버 연결이 안 되면 `backend_unavailable`.
 

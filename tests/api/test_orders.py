@@ -301,7 +301,9 @@ def test_visibility_and_access_log(api, pay, db):
     assert api.general().get(f"/api/orders/{o['public_id']}").status_code == 404
     assert api.merchant().get(f"/api/orders/{o['public_id']}").status_code == 403
     kid = api.add_member(fam.guardian, "child")
-    assert err(kid.get("/api/orders")) == "forbidden_role"
+    assert kid.ok("GET", "/api/orders")["orders"] == []                 # D30(T036): 아이는 본인 주문만
+    assert kid.get(f"/api/orders/{o['public_id']}").status_code == 404
+    assert kid.get(f"/api/orders?for_user_id={s.user_id}").status_code in (403, 404)
     # 진행 중 목록
     assert [x["id"] for x in s.ok("GET", "/api/orders/active")["orders"]] == [o["public_id"]]
 

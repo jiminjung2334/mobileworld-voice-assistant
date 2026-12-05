@@ -125,7 +125,8 @@ def test_child_request_errors_have_message_keys(api, pay, db):
 def test_child_cannot_use_order_apis(api, pay):
     fam, kid, rid = setup(api)
     mid = api.menu(rid, "주먹밥", 3000, allergens=[])
-    for method, url in (("GET", "/api/cart"), ("POST", "/api/orders"), ("GET", "/api/orders"), ("GET", "/api/coupons"),
+    # D30(T036): GET /api/cart·POST /api/cart/quick·/api/orders 는 아이도 쓴다(test_child_quick_order). 담기·쿠폰·문의는 여전히 403
+    for method, url in (("PUT", "/api/cart"), ("POST", "/api/cart/items"), ("GET", "/api/coupons"),
                         ("POST", "/api/inquiries")):
         r = kid.request(method, url, json={"confirm": True, "menu_id": mid}, headers=H())
         assert r.status_code == 403 and err(r) == "forbidden_role", (method, url, r.text)

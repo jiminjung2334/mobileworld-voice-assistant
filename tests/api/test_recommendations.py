@@ -213,9 +213,10 @@ def test_roles_child_guardian(api, db):
     fam = api.family(seniors=1, children=["lower_elementary"])
     g, s, kid = fam.guardian, fam.seniors[0], fam.children[0]
     api.menu(api.restaurant(), "된장찌개", 8000, allergens=[])
-    assert kid.get("/api/recommendations").status_code == 403
-    r = g.get(f"/api/recommendations?for_user_id={kid.user_id}")
-    assert r.status_code == 403
+    # D30(T036): 아이도 본인 추천을 받는다(보호자가 고른 메뉴만 — 고른 게 없으면 빈 카드), 보호자는 아이 화면을 미리 본다
+    assert kid.ok("GET", "/api/recommendations")["cards"] == []
+    assert g.ok("GET", f"/api/recommendations?for_user_id={kid.user_id}")["cards"] == []
+    assert kid.get(f"/api/recommendations?for_user_id={s.user_id}").status_code == 404
     body = g.ok("GET", f"/api/recommendations?for_user_id={s.user_id}")
     assert body["for_user_id"] == s.user_id and len(body["cards"]) == 1
     assert db.execute("SELECT requested_by_user_id FROM recommendation_logs WHERE id = ?", (body["log_id"],)).fetchone()[0] == g.user_id

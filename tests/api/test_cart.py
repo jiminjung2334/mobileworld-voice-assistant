@@ -163,9 +163,10 @@ def test_guardian_cart_for_member_and_roles(api, pay):
     # 다른 가족의 보호자·어르신이 for_user_id 로 남의 장바구니를 부르면 404
     assert api.guardian().get(f"/api/cart?for_user_id={s.user_id}").status_code == 404
     assert s.get(f"/api/cart?for_user_id={g.user_id}").status_code == 404
-    # 아이·가게·운영자는 장바구니 API 를 쓸 수 없다(D23, T-1)
-    assert err(kid.get("/api/cart")) == "forbidden_role"
-    assert err(kid.post("/api/cart/quick", json={"menu_id": mid})) == "forbidden_role"
+    # 아이는 보기·한 번 누르기만(D30, T036 — 허용 메뉴가 아니면 409), 담기는 403. 가게·운영자는 쓸 수 없다(D23, T-1)
+    assert kid.ok("GET", "/api/cart")["cart"]["items"] == []
+    assert err(kid.post("/api/cart/quick", json={"menu_id": mid})) == "menu_not_allowed"
+    assert err(kid.post("/api/cart/items", json={"menu_id": mid, "quantity": 1})) == "forbidden_role"
     assert api.merchant().get("/api/cart").status_code == 403
     assert api.anon().get("/api/cart").status_code == 401
     # 연결 동의 전 어르신의 장바구니는 볼 수 없다

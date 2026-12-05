@@ -26,6 +26,20 @@ const meter = (label, d) => {
     <p class="bm-meter__note">${d.remaining > 0 ? `${won(d.remaining)} 더 쓸 수 있어요` : "한도를 다 썼어요. 넘으면 내 승인이 필요해요(설정에 따라 막혀요)"}</p></div>`;
 };
 const APPR_ERR = { approval_not_pending: "이미 처리한 요청이에요.", approval_expired: "시간이 지나 끝난 요청이에요.", approval_superseded: "금액이 바뀌어서 다시 확인이 필요해요." };
+/* '주문마다 내 허락 받기'(D30): 서버가 구성원 설정 require_approval_each_order 를 주면 그것을, 아니면 기존 always_require_approval 을 쓴다 */
+const apKey = (L) => (L && "require_approval_each_order" in L ? "require_approval_each_order" : "always_require_approval");
+const apLocked = (L) => !!(L && (L[apKey(L) + "_locked"] ?? L.always_require_approval_locked));
+const SOFT_TAG = "부드러운음식"; // 메뉴 태그(데모·조사 데이터)와 같은 낱말
+const limitSummary = (L) => {
+  const parts = [["per_order_max", "한 번"], ["daily_max", "하루"], ["weekly_max", "한 주"], ["monthly_max", "한 달"]].filter(([k]) => L[k] != null).map(([k, l]) => `${l} ${won(L[k])}`);
+  return parts.length ? parts.join(" · ") : "금액 한도 없음";
+};
+const menuSummary = (m, L) => {
+  const n = (L.allowed_menu_ids || []).length;
+  if (m.member_role === "child") return n ? `고를 수 있는 음식 ${n}개` : "고를 수 있는 음식이 아직 없어요";
+  const x = (L.excluded_menu_ids || []).length;
+  return L.menus_mode === "allowlist" ? `고른 메뉴 ${n}개만` : `모든 메뉴${x ? `(${x}개 빼고)` : ""}`;
+};
 const REJECT = [["not_meal_time", "지금은 식사 시간이 아니에요"], ["already_ate", "이미 먹었어요"], ["too_expensive", "금액이 커요"], ["etc", "그 밖의 이유"]];
 
 let FAMILY = null; // 마지막으로 읽은 가족 목록(요청자 역할 표시에 씀)
@@ -174,41 +188,82 @@ export function guardianRoutes(S) {
   });
 
   /* ───── P-02 가족 관리 ───── */
+  /* P-02 가족: 어르신·아이 여러 명을 카드로 나란히. 구성원마다 [한도] [허용 메뉴] [주문마다 내 허락 받기] [화면 설정](D31) */
   const family = () => ({
     title: "가족",
-    async load(c) { c.state.fam = await loadFamily(); },
+    async load(c) {
+      c.state.fam = await loadFamily();
+      const ms = c.state.fam.members || [];
+      const lims = await Promise.all(ms.map((m) => (m.status === "active" ? settle(api("GET", `/api/family/members/${m.id}/limits`)) : Promise.resolve(null))));
+      c.state.lims = Object.fromEntries(ms.map((m, i) => [m.id, lims[i]]));
+    },
     render(c) {
       const ms = c.state.fam.members || [];
+      const order = [...ms.filter((m) => m.member_role === "senior"), ...ms.filter((m) => m.member_role !== "senior")];
+      const card = (m) => {
+        const lr = c.state.lims[m.id], L = lr && lr.ok ? lr.data.limits : null;
+        const k = L ? apKey(L) : null, locked = apLocked(L);
+        const tabBtn = (tab, label, ic) => html`<a class="bm-btn bm-btn--sm" href="#/member/${m.id}?tab=${tab}">${icon(ic)}${label}</a>`;
+        return html`<article class="bm-card bm-stack bm-stack--tight bm-member-card" aria-label="${m.display_name}">
+          <div class="bm-member">${avatar(m)}<div class="bm-grow"><p class="bm-h3">${m.display_name}${m.relation_label ? ` (${m.relation_label})` : ""}</p><div class="bm-tags">${ROLE_BADGE(m)}${statusBadgeM(m)}${m.is_demo ? badge("demo", "데모 가족") : ""}</div></div></div>
+          ${m.status !== "active" ? html`<p class="bm-sub">연결이 끝나면 한도·허용 메뉴·허락 규칙을 정할 수 있어요.</p><a class="bm-btn bm-btn--primary" href="#/member/${m.id}?tab=link">연결 마치기</a>`
+            : !L ? inlineError(lr && lr.err, "retry", "한도")
+            : html`<dl class="bm-summary bm-summary--compact"><div class="bm-summary__row"><dt>한도</dt><dd>${limitSummary(L)}</dd></div><div class="bm-summary__row"><dt>메뉴</dt><dd>${menuSummary(m, L)}</dd></div></dl>
+              <label class="bm-switch"><span class="bm-switch__text"><span>주문마다 내 허락 받기</span><span class="bm-switch__state">${locked ? "이 아이는 항상 허락이 필요해서 끌 수 없어요" : L[k] ? "켜져 있어요 — 주문할 때마다 내게 물어봐요" : "꺼져 있어요 — 한도 안이면 바로 주문돼요"}</span></span>
+                <input type="checkbox" role="switch" data-change="eachApproval" data-id="${m.id}" ${L[k] ? raw("checked") : ""} ${locked ? raw("disabled") : ""}><span class="bm-switch__track"></span></label>`}
+          <div class="bm-actions bm-actions--row bm-actions--wrap">${tabBtn("limits", "한도", "coin")}${tabBtn("menus", "허용 메뉴", "menu")}${tabBtn("screen", "화면 설정", "text-size")}${tabBtn(m.member_role === "senior" ? "food" : "link", m.member_role === "senior" ? "건강·알레르기" : "연결", m.member_role === "senior" ? "leaf" : "family")}</div>
+        </article>`;
+      };
       return html`<div class="bm-stack">
         <h1 class="bm-h1">가족</h1>
-        ${ms.length ? html`<ul class="bm-list">${ms.map((m) => html`<li><a class="bm-list-row" href="#/member/${m.id}">${avatar(m)}<span class="bm-list-row__main"><span class="bm-list-row__title">${m.display_name}${m.relation_label ? ` (${m.relation_label})` : ""}</span>
-          <span class="bm-tags">${ROLE_BADGE(m)}${statusBadgeM(m)}${m.is_demo ? badge("demo", "데모 가족") : ""}</span><span class="bm-list-row__sub">연결된 기기 ${m.device_count}대</span></span><span class="bm-list-row__trail">관리</span>${icon("chevron-right", "bm-list-row__chev")}</a></li>`)}</ul>`
+        ${ms.length ? html`<p class="bm-sub">어르신 ${ms.filter((m) => m.member_role === "senior").length}명 · 아이 ${ms.filter((m) => m.member_role === "child").length}명. 구성원마다 한도·허용 메뉴·허락 규칙을 따로 정해요.</p>
+          <div class="bm-grid">${order.map(card)}</div>`
           : empty("아직 가족이 없어요", "어르신이나 아이를 추가하고, 가족 번호를 그 기기에 넣으면 연결돼요.")}
         <a class="bm-btn bm-btn--primary bm-btn--block" href="#/family/new">${icon("plus")}가족 추가하기</a>
-        <p class="bm-caption">가족은 10명까지 추가할 수 있어요.</p></div>`;
+        <p class="bm-caption">가족은 10명까지 추가할 수 있어요. 한도·허락 판단은 서버가 해요.</p></div>`;
     },
-    onEvent(evs, c) { if (evs.some((e) => e.type.startsWith("family."))) c.reload(); },
+    changes: { eachApproval: (el, e, c) => toggleEachApproval(el, c, memberById(el.dataset.id), c.state.lims[el.dataset.id]) },
+    onEvent(evs, c) { if (evs.some((e) => /^(family|limits)\./.test(e.type))) c.reload(); },
   });
-  const familyNew = () => ({
+  async function toggleEachApproval(el, c, m, lr) {
+    const L = lr && lr.ok ? lr.data.limits : null; if (!L || !m) return;
+    const on = el.checked;
+    const ok = await sheet({ title: on ? "주문마다 허락을 받을까요?" : "허락 없이 주문되게 할까요?",
+      desc: on ? `${m.display_name}님이 주문할 때마다 내게 승인 요청이 와요. 내가 승인해야 주문이 들어가요.` : `한도·허용 메뉴·주문 시간 안의 주문은 내 허락 없이 바로 들어가요(테스트 결제). 한도를 넘으면 그때는 물어봐요.`,
+      confirm: on ? "켜기" : "끄기" });
+    if (!ok) { el.checked = !on; return; }
+    try { await api("PUT", `/api/family/members/${m.id}/limits`, { [apKey(L)]: on }); toast(on ? "주문마다 허락을 받아요" : "한도 안 주문은 바로 들어가요"); c.reload(); }
+    catch (err) { el.checked = !on; await sheet({ title: "바꾸지 못했어요", desc: err.code === "preschool_approval_locked" ? "미취학 아이는 항상 허락이 필요해서 끌 수 없어요." : errMsg(err), cancel: "확인" }); }
+  }
+  /* 가족 추가: 1단계 유형(어르신/아이) → 2단계 이름·연령대 → 유형별 설정 순서(D31) */
+  const familyNew = (p, query) => ({
     title: "가족 추가",
     render() {
-      return html`<div class="bm-stack">${back("#/family", "가족")}<h1 class="bm-h1">가족 추가하기</h1>
+      const type = query.get("type");
+      if (type !== "senior" && type !== "child") {
+        const choice = (t, title, desc, next) => html`<a class="bm-card bm-card--link bm-stack bm-stack--tight" href="#/family/new?type=${t}" data-type="${t}">
+          <div class="bm-member"><span class="bm-avatar bm-avatar--lg bm-avatar--${t}" aria-hidden="true">${t === "senior" ? "어" : "아"}</span><div class="bm-grow"><p class="bm-h2">${title}</p><p class="bm-sub">${desc}</p></div>${icon("chevron-right")}</div>
+          <p class="bm-caption">다음에 정할 것: ${next}</p></a>`;
+        return html`<div class="bm-stack">${back("#/family", "가족")}<h1 class="bm-h1">누구를 추가할까요?</h1>
+          <p class="bm-sub">고른 유형에 따라 보이는 메뉴와 다음 설정이 달라져요.</p>
+          ${choice("senior", "어르신", "건강·부드러운 음식 중심으로 추천해요.", "건강·알레르기 · 부드러운 음식 · 허용 메뉴 · 한도")}
+          ${choice("child", "어린이", "보호자가 허용한 음식만 그림으로 보여요.", "허용 메뉴 · 알레르기 · 주문 시간 · 한도")}</div>`;
+      }
+      const child = type === "child";
+      return html`<div class="bm-stack">${back("#/family/new", "유형 다시 고르기")}<h1 class="bm-h1">${child ? "어린이" : "어르신"} 추가하기</h1>
         ${notice("demo", "시연용이에요", "실제 이름·정보를 넣지 마세요. 아이는 별명과 연령대만 받아요(생년월일·연락처·주소 칸 없음).")}
         <form class="bm-stack" data-form="add" novalidate>
-          <fieldset class="bm-fieldset bm-stack bm-stack--tight" data-field="member_role"><legend class="bm-label">누구인가요?</legend>
-            <label class="bm-check"><input type="radio" name="member_role" value="senior" data-change="role" checked><span class="bm-check__box"></span><span>어르신</span></label>
-            <label class="bm-check"><input type="radio" name="member_role" value="child" data-change="role"><span class="bm-check__box"></span><span>어린이</span></label></fieldset>
+          <input type="hidden" name="member_role" value="${type}">
           <div class="bm-field"><label class="bm-label" for="fm-name">부를 이름</label><input class="bm-input" id="fm-name" name="display_name" maxlength="20" autocomplete="off" placeholder="예: 어머니, 하늘"></div>
           <div class="bm-field"><label class="bm-label" for="fm-rel">관계(골라도 돼요)</label><input class="bm-input" id="fm-rel" name="relation_label" maxlength="20" autocomplete="off" placeholder="예: 어머니, 딸"></div>
           <div class="bm-field"><label class="bm-label" for="fm-gt">가족 화면에서 나를 부를 이름(골라도 돼요)</label><input class="bm-input" id="fm-gt" name="guardian_title" maxlength="20" autocomplete="off" placeholder="예: 딸, 엄마"></div>
-          <div id="child-only" class="bm-stack" hidden>
+          <div id="child-only" class="bm-stack" ${child ? "" : raw("hidden")}>
             <fieldset class="bm-fieldset bm-stack bm-stack--tight" data-field="child_age_band"><legend class="bm-label">연령대</legend>
-              <label class="bm-check"><input type="radio" name="child_age_band" value="preschool"><span class="bm-check__box"></span><span>미취학(항상 내 승인이 필요해요)</span></label>
+              <label class="bm-check"><input type="radio" name="child_age_band" value="preschool"><span class="bm-check__box"></span><span>미취학</span></label>
               <label class="bm-check"><input type="radio" name="child_age_band" value="lower_elementary"><span class="bm-check__box"></span><span>초등 저학년</span></label></fieldset>
             <label class="bm-check" data-field="guardian_consent"><input type="checkbox" name="guardian_consent"><span class="bm-check__box"></span><span>이 아이의 법정대리인으로서 아이 정보(별명·연령대)를 밥마중에 등록하는 데 동의해요</span></label></div>
           <button type="submit" class="bm-btn bm-btn--primary bm-btn--block">추가하기</button></form></div>`;
     },
-    changes: { role(el) { $("#child-only").hidden = el.value !== "child"; } },
     forms: {
       async add(f) {
         const fd = new FormData(f); const role = fd.get("member_role"); const errs = {};
@@ -220,14 +275,14 @@ export function guardianRoutes(S) {
         ["relation_label", "guardian_title"].forEach((k) => { const v = fd.get(k).trim(); if (v) body[k] = v; });
         if (role === "child") { body.child_age_band = fd.get("child_age_band"); body.guardian_consent = true; }
         const b = f.querySelector("[type=submit]"); setBusy(b, true, "추가하는 중");
-        try { const r = await api("POST", "/api/family/members", body); toast("가족을 추가했어요. 이제 가족 번호를 만들어 주세요."); go(`#/member/${r.member.id}?tab=link`); }
+        try { const r = await api("POST", "/api/family/members", body); toast("가족을 추가했어요. 이제 가족 번호를 만들어 주세요."); go(`#/member/${r.member.id}?tab=link&setup=1`); }
         catch (err) { setBusy(b, false); if (err.fields) showFieldErrors(f, err.fields); else await sheet({ title: "추가하지 못했어요", desc: errMsg(err), cancel: "확인" }); }
       },
     },
   });
 
   /* ───── P-03 가족 상세(탭: 연결·한도·음식·화면·기억) ───── */
-  const TABS = [["link", "연결·기기"], ["limits", "한도"], ["food", "음식·건강"], ["screen", "화면"], ["memory", "기억"]];
+  const TABS = [["link", "연결·기기"], ["limits", "한도"], ["menus", "허용 메뉴"], ["food", "음식·건강"], ["screen", "화면"], ["memory", "기억"]];
   const member = (p, query) => ({
     title: "가족 관리",
     async load(c) {
@@ -244,8 +299,8 @@ export function guardianRoutes(S) {
       if (t === "food") {
         const [prof, hc] = await Promise.all([settle(api("GET", `/api/profile?for_user_id=${uid}`)), settle(api("GET", "/api/health-conditions"))]);
         c.state.prof = prof; c.state.hc = hc;
-        if (c.state.m.member_role === "child") c.state.menus = await settle(loadAllowable(uid));
       }
+      if (t === "menus") c.state.menus = await settle(loadAllowable(uid));
       if (t === "screen") { const [o, s] = await Promise.all([api("GET", "/api/ui-settings/options"), settle(api("GET", `/api/family/members/${p.id}/ui-settings`))]); c.state.opt = o.options; c.state.ui = s; }
       if (t === "memory") c.state.mem = await settle(api("GET", `/api/memory?for_user_id=${uid}&limit=30`));
     },
@@ -256,6 +311,7 @@ export function guardianRoutes(S) {
       if (t === "link") body = linkTab(c);
       else if (m.status !== "active" && t !== "screen") body = notice("warning", "아직 연결되지 않았어요", m.status === "pending_consent" ? "어르신이 자기 화면에서 연결을 받아들이면 한도·음식·기억을 볼 수 있어요." : "‘연결·기기’ 탭에서 가족 번호를 만들어 그 기기에 넣어 주세요.");
       else if (t === "limits") body = limitsTab(c);
+      else if (t === "menus") body = allowMenus(c);
       else if (t === "food") body = foodTab(c);
       else if (t === "screen") body = screenTab(c);
       else if (t === "memory") body = memoryTab(c);
@@ -275,6 +331,16 @@ export function guardianRoutes(S) {
         try { await api("POST", `/api/family/members/${p.id}/limits/${on ? "pause" : "resume"}`); toast(on ? "주문을 멈췄어요" : "주문을 다시 열었어요"); c.reload(); } catch (err) { el.checked = !on; toast(errMsg(err)); }
       },
       allowmode(el) { const box = $("#allow-rest"); if (box) box.hidden = el.value !== "allowlist"; },
+      menumode(el) { const a = $("#allow-menus"), x = $("#excl-menus"); if (a) a.hidden = el.value !== "allowlist"; if (x) x.hidden = el.value === "allowlist"; },
+      async soft(el, e, c) {
+        const on = el.checked, uid = c.state.m.user_id;
+        const cur = c.state.prof && c.state.prof.ok ? (c.state.prof.data.items || []).find((i) => i.kind === "required_tag" && i.key === SOFT_TAG) : null;
+        try {
+          if (on && !cur) await api("POST", "/api/profile/items", { for_user_id: uid, kind: "required_tag", key: SOFT_TAG });
+          if (!on && cur) await api("DELETE", `/api/profile/items/${cur.id}`);
+          toast(on ? "부드러운 음식만 추천해요" : "부드러운 음식 조건을 뺐어요"); c.reload();
+        } catch (err) { el.checked = !on; toast(errMsg(err)); }
+      },
       hours(el) { const box = $("#hours-box"); if (box) box.hidden = !el.checked; },
       fkind(el, e, c) { c.state.fkind = el.value; const k = $("#pf-keybox"); if (k) k.innerHTML = String(keyInput(el.value, c)); },
     },
@@ -325,10 +391,14 @@ export function guardianRoutes(S) {
         try { await api("PUT", `/api/family/members/${p.id}/limits/allowed-restaurants`, { restaurants_mode: mode, restaurant_ids: ids }); toast("허용 가게를 저장했어요"); c.reload(); } catch (err) { toast(errMsg(err)); }
       },
       async saveMenus(el, e, c) {
+        const child = c.state.m.member_role === "child";
+        const mode = child ? "allowlist" : (($("input[name=menus_mode]:checked") || {}).value || "all");
         const ids = $$("input[name=allow_m]:checked").map((x) => Number(x.value));
-        if (!ids.length && !(await sheet({ title: "허용한 음식이 없어요", desc: "이대로 저장하면 아이 화면에 아무것도 보이지 않아요.", confirm: "그래도 저장" }))) return;
+        if (mode === "allowlist" && !ids.length && !(await sheet({ title: "고른 메뉴가 없어요", desc: child ? "이대로 저장하면 아이 화면에 아무것도 보이지 않아요." : "이대로 저장하면 어르신 화면에 추천 메뉴가 보이지 않아요.", confirm: "그래도 저장" }))) return;
         setBusy(el, true, "저장하는 중");
-        try { await api("PUT", `/api/family/members/${p.id}/limits/allowed-menus`, { menus_mode: "allowlist", menu_ids: ids }); toast("허용 음식을 저장했어요"); c.reload(); } catch (err) { setBusy(el, false); toast(errMsg(err)); }
+        const body = { menus_mode: mode, menu_ids: ids };
+        if (!child) body.excluded_menu_ids = mode === "all" ? $$("input[name=excl_m]:checked").map((x) => Number(x.value)) : [];
+        try { await api("PUT", `/api/family/members/${p.id}/limits/allowed-menus`, body); toast("허용 메뉴를 저장했어요"); c.reload(); } catch (err) { setBusy(el, false); toast(errMsg(err)); }
       },
       async pconfirm(el, e, c) { try { await api("POST", `/api/profile/items/${el.dataset.id}/confirm`); toast("확인했어요"); c.reload(); } catch (err) { toast(errMsg(err)); } },
       async pretract(el, e, c) { try { await api("POST", `/api/profile/items/${el.dataset.id}/retract`); toast("철회했어요"); c.reload(); } catch (err) { toast(errMsg(err)); } },
@@ -365,11 +435,31 @@ export function guardianRoutes(S) {
     onEvent(evs, c) { if (evs.some((e) => /^(family|limits|ui_settings|profile|memory)\./.test(e.type))) c.reload(); },
   });
 
+  /* 유형별 설정 순서(D31): 어르신은 건강·알레르기·부드러운 음식, 아이는 허용 메뉴·알레르기·주문 시간 */
+  function setupSteps(m) {
+    const linked = m.status === "active";
+    const step = (done, label, tab, hint) => html`<li class="bm-list-row"><span class="bm-list-row__lead">${icon(done ? "check-circle" : "chevron-right")}</span><span class="bm-list-row__main"><span class="bm-list-row__title">${label}</span>${hint ? html`<span class="bm-list-row__sub">${hint}</span>` : ""}</span>
+      ${tab && linked ? html`<a class="bm-btn bm-btn--sm" href="#/member/${m.id}?tab=${tab}">정하기</a>` : ""}</li>`;
+    const steps = m.member_role === "senior" ? [
+      step(linked || m.status === "pending_consent", "가족 번호로 기기 연결", null, "아래에서 번호를 만들어요"),
+      step(linked, "어르신 연결 동의", null, "어르신 화면에서 받아들여요"),
+      step(false, "건강·알레르기·부드러운 음식", "food", "추천과 주문 확인에 쓰여요"),
+      step(false, "추천할 메뉴", "menus", "모든 메뉴 또는 고른 메뉴만"),
+      step(false, "한도·주문마다 허락", "limits", ""),
+    ] : [
+      step(linked, "가족 번호로 기기 연결", null, "아이 기기에서 번호를 넣으면 바로 연결돼요"),
+      step(false, "고를 수 있는 음식", "menus", "고른 음식만 아이 화면에 보여요"),
+      step(false, "알레르기", "food", "알레르기 재료가 든 음식은 막혀요"),
+      step(false, "주문 시간·한도·주문마다 허락", "limits", ""),
+    ];
+    return html`<section class="bm-stack bm-stack--tight" aria-label="설정 순서"><h2 class="bm-h2">${m.member_role === "senior" ? "어르신" : "아이"} 설정 순서</h2>
+      <ol class="bm-list">${steps}</ol>${linked ? "" : html`<p class="bm-caption">연결이 끝나야 나머지를 정할 수 있어요.</p>`}</section>`;
+  }
   function linkTab(c) {
     const m = c.state.m, inv = c.state.invite;
     const sess = c.state.sess;
     const digits = inv ? String(inv.code_display || inv.code).replace(/\D/g, "").split("") : [];
-    return html`
+    return html`${setupSteps(m)}
       ${m.status !== "active" ? html`<section class="bm-stack"><h2 class="bm-h2">가족 번호로 기기 연결</h2>
         <ol class="bm-stack bm-stack--tight bm-body"><li>1. 아래에서 가족 번호(8자리)를 만들어요.</li><li>2. ${m.display_name}님 기기에서 밥마중 첫 화면 → ‘${m.member_role === "senior" ? "어르신" : "어린이"}로 시작’ → 번호를 눌러요.</li>
           ${m.member_role === "senior" ? html`<li>3. 어르신이 화면에서 연결을 받아들이면 끝나요(받아들이기 전에는 주문 내역을 볼 수 없어요).</li>` : html`<li>3. 아이는 번호를 넣으면 바로 연결돼요.</li>`}</ol>
@@ -415,7 +505,7 @@ export function guardianRoutes(S) {
         <fieldset class="bm-fieldset bm-stack bm-stack--tight"><legend class="bm-label">한도를 넘으면</legend>
           <label class="bm-check"><input type="radio" name="over_limit_action" value="request_approval" ${L.over_limit_action !== "block" ? raw("checked") : ""}><span class="bm-check__box"></span><span>내게 승인 요청 보내기(기본)</span></label>
           <label class="bm-check"><input type="radio" name="over_limit_action" value="block" ${L.over_limit_action === "block" ? raw("checked") : ""}><span class="bm-check__box"></span><span>막기</span></label></fieldset>
-        <label class="bm-switch"><span class="bm-switch__text"><span>항상 내 승인 받기</span><span class="bm-switch__state">${L.always_require_approval_locked ? "미취학 아이는 항상 승인이 필요해서 끌 수 없어요" : L.always_require_approval ? "켜져 있어요" : "꺼져 있어요"}</span></span><input type="checkbox" role="switch" name="always_require_approval" ${L.always_require_approval ? raw("checked") : ""} ${L.always_require_approval_locked ? raw("disabled") : ""}><span class="bm-switch__track"></span></label>
+        <label class="bm-switch"><span class="bm-switch__text"><span>주문마다 내 허락 받기</span><span class="bm-switch__state">${apLocked(L) ? "이 아이는 항상 허락이 필요해서 끌 수 없어요" : L[apKey(L)] ? "켜져 있어요 — 주문할 때마다 내게 물어봐요" : "꺼져 있어요 — 한도 안이면 바로 주문돼요"}</span></span><input type="checkbox" role="switch" name="each_approval" ${L[apKey(L)] ? raw("checked") : ""} ${apLocked(L) ? raw("disabled") : ""}><span class="bm-switch__track"></span></label>
         ${m.member_role === "child" && m.child_age_band === "lower_elementary" ? html`<label class="bm-switch"><span class="bm-switch__text"><span>한도 안이면 자동 승인</span><span class="bm-switch__state">${L.auto_approve_within_limits ? "켜져 있어요" : "꺼져 있어요(기본)"}</span></span><input type="checkbox" role="switch" name="auto_approve_within_limits" ${L.auto_approve_within_limits ? raw("checked") : ""}><span class="bm-switch__track"></span></label>` : ""}
         <label class="bm-switch"><span class="bm-switch__text"><span>주문할 수 있는 시간 정하기</span><span class="bm-switch__state">${hrs ? "정해져 있어요" : "언제든"}</span></span><input type="checkbox" role="switch" name="hours_on" data-change="hours" ${hrs ? raw("checked") : ""}><span class="bm-switch__track"></span></label>
         <div id="hours-box" class="bm-stack bm-stack--tight" ${hrs ? "" : raw("hidden")} data-field="allowed_hours">
@@ -458,7 +548,7 @@ export function guardianRoutes(S) {
     const body = {};
     Object.entries(vals).forEach(([k, v]) => { if (v !== L[k]) body[k] = v; });
     if (fd.get("over_limit_action") !== L.over_limit_action) body.over_limit_action = fd.get("over_limit_action");
-    if (!L.always_require_approval_locked && !!fd.get("always_require_approval") !== !!L.always_require_approval) body.always_require_approval = !!fd.get("always_require_approval");
+    if (!apLocked(L) && !!fd.get("each_approval") !== !!L[apKey(L)]) body[apKey(L)] = !!fd.get("each_approval");
     if (f.querySelector("[name=auto_approve_within_limits]") && !!fd.get("auto_approve_within_limits") !== !!L.auto_approve_within_limits) body.auto_approve_within_limits = !!fd.get("auto_approve_within_limits");
     if (JSON.stringify(hours) !== JSON.stringify(L.allowed_hours && L.allowed_hours.length ? L.allowed_hours : null)) body.allowed_hours = hours;
     if (!Object.keys(body).length) { toast("바뀐 것이 없어요"); return; }
@@ -488,7 +578,7 @@ export function guardianRoutes(S) {
   }
   function foodTab(c) {
     const m = c.state.m, pr = c.state.prof;
-    if (!pr.ok) return html`${inlineError(pr.err, "retry", "음식·건강 정보")}${m.member_role === "child" ? allowMenus(c) : ""}`;
+    if (!pr.ok) return inlineError(pr.err, "retry", "음식·건강 정보");
     const items = pr.data.items || [], pend = pr.data.pending_confirmations || [];
     const consent = pr.data.consent && pr.data.consent.health_info;
     const kinds = [...new Set(items.map((i) => i.kind))];
@@ -498,7 +588,10 @@ export function guardianRoutes(S) {
       <span class="bm-row bm-row--tight">${it.confirm_status === "pending_confirmation" ? html`<button type="button" class="bm-btn bm-btn--sm bm-btn--primary" data-act="pconfirm" data-id="${it.id}">맞아요(확인)</button><button type="button" class="bm-btn bm-btn--sm" data-act="pretract" data-id="${it.id}">아니에요(철회)</button>` : ""}
         <button type="button" class="bm-btn bm-btn--sm bm-btn--ghost" data-act="pdel" data-id="${it.id}" data-sensitive="${it.is_sensitive ? 1 : 0}">${icon("trash")}지우기</button></span></span></div></li>`;
     const kind = c.state.fkind || "allergy";
+    const soft = items.some((i) => i.kind === "required_tag" && i.key === SOFT_TAG);
     return html`
+      ${m.member_role === "senior" ? html`<label class="bm-switch"><span class="bm-switch__text"><span>부드러운 음식만 추천</span><span class="bm-switch__state">${soft ? "켜져 있어요 — '부드러운음식' 표시가 있는 메뉴만 추천해요" : "꺼져 있어요"}</span></span><input type="checkbox" role="switch" data-change="soft" ${soft ? raw("checked") : ""}><span class="bm-switch__track"></span></label>
+        <p class="bm-caption">가게가 알려 준 메뉴 표시를 따라요. 표시가 없는 메뉴는 부드러운지 알 수 없어서 빠져요.</p>` : ""}
       ${notice("", "의사·영양사 상담을 대신하지 않아요", "여기 적은 알레르기는 주문할 때 막는 데 쓰여요. 정보가 없는 메뉴는 '안전하다'고 보지 않아요. 건강 기준은 의학적 기준이 아니에요.")}
       ${!consent ? (m.member_role === "child" ? html`${notice("warning", "건강·알레르기 정보 동의가 없어요", "저장하려면 보호자 동의가 필요해요.")}<button type="button" class="bm-btn" data-act="consent">보호자로 동의하기</button>`
         : notice("warning", "어르신 본인의 건강 정보 동의가 필요해요", "어르신 화면(또는 음성)에서 본인이 동의해야 저장할 수 있어요. 동의 없이 저장하면 서버가 막아요.")) : ""}
@@ -509,7 +602,7 @@ export function guardianRoutes(S) {
         <div id="pf-keybox">${keyInput(kind, c)}</div>
         <div class="bm-field"><label class="bm-label" for="pf-val">더 적을 것(골라도 돼요)</label><input class="bm-input" id="pf-val" name="value" maxlength="100" autocomplete="off"></div>
         <button type="submit" class="bm-btn bm-btn--primary">저장하기</button></form>
-      ${m.member_role === "child" ? allowMenus(c) : ""}`;
+      <p class="bm-sub">${m.member_role === "child" ? "아이가 고를 수 있는 음식은" : "추천에 나올 메뉴를 고르려면"} <a class="bm-link" href="#/member/${m.id}?tab=menus">허용 메뉴</a> 탭에서 정해요.</p>`;
   }
   async function addProfileItem(f, c) {
     const fd = new FormData(f); const kind = fd.get("kind"); const key = (fd.get("key") || "").trim();
@@ -532,20 +625,30 @@ export function guardianRoutes(S) {
     const det = await Promise.all(ok.map((r) => settle(api("GET", `/api/restaurants/${r.id}?for_user_id=${uid}`))));
     return det.filter((d) => d.ok).map((d) => d.data);
   }
+  /* 허용 메뉴(D31): 아이는 고른 음식만, 어르신은 "모든 메뉴(빼는 메뉴 고르기)" 또는 "고른 메뉴만" */
   function allowMenus(c) {
-    const L = c.state.lim.ok ? c.state.lim.data.limits : null;
-    const allowed = L ? L.allowed_menu_ids || [] : [];
-    const ms = c.state.menus;
-    return html`<section class="bm-stack bm-stack--tight"><h2 class="bm-h2">아이가 고를 수 있는 음식</h2>
-      <p class="bm-sub">고른 음식만 아이 화면에 그림으로 보여요. 알레르기 정보가 없는 메뉴는 고를 수 없어요.</p>
-      ${!ms ? loading() : !ms.ok ? inlineError(ms.err, "retry", "메뉴") : html`${ms.data.map((d) => html`<fieldset class="bm-fieldset bm-stack bm-stack--tight"><legend class="bm-h3">${d.restaurant.name} ${d.restaurant.is_demo ? badge("demo", "데모 가게") : ""}</legend>
+    if (!c.state.lim.ok) return inlineError(c.state.lim.err, "retry", "허용 메뉴");
+    const L = c.state.lim.data.limits;
+    const allowed = L.allowed_menu_ids || [], excluded = L.excluded_menu_ids || [];
+    const ms = c.state.menus, child = c.state.m.member_role === "child";
+    const listMode = child || L.menus_mode === "allowlist";
+    const blockedOf = (mn) => mn.allergen_status === "unknown" || (mn.allergy_check && ["blocked", "unknown"].includes(mn.allergy_check.result));
+    const groups = (name, picked, disableBlocked) => ms.data.map((d) => html`<fieldset class="bm-fieldset bm-stack bm-stack--tight"><legend class="bm-h3">${d.restaurant.name} ${d.restaurant.is_demo ? badge("demo", "데모 가게") : ""}</legend>
         ${(d.menus || []).map((mn) => {
-          const blocked = mn.allergen_status === "unknown" || (mn.allergy_check && ["blocked", "unknown"].includes(mn.allergy_check.result));
-          return html`<label class="bm-check"><input type="checkbox" name="allow_m" value="${mn.id}" ${allowed.includes(mn.id) && !blocked ? raw("checked") : ""} ${blocked ? raw("disabled") : ""}><span class="bm-check__box"></span><span class="bm-grow">${mn.name} <span class="bm-sub">${mn.price == null ? "" : won(mn.price)}</span></span>
+          const blocked = disableBlocked && blockedOf(mn);
+          return html`<label class="bm-check"><input type="checkbox" name="${name}" value="${mn.id}" ${picked.includes(mn.id) && !blocked ? raw("checked") : ""} ${blocked ? raw("disabled") : ""}><span class="bm-check__box"></span><span class="bm-grow">${mn.name} <span class="bm-sub">${mn.price == null ? "" : won(mn.price)}</span></span>
             ${blocked ? html`<span class="bm-caption">${mn.allergy_check && mn.allergy_check.result === "blocked" ? "알레르기 재료 있음 — 고를 수 없어요" : "정보 없음 — 고를 수 없어요"}</span>` : ""}</label>`;
-        })}</fieldset>`)}
-        ${!allowed.length ? notice("warning", "허용한 음식이 없어요", "아이 화면에 아무것도 보이지 않아요.") : ""}
-        <button type="button" class="bm-btn bm-btn--primary" data-act="saveMenus">허용 음식 저장</button>`}</section>`;
+        })}</fieldset>`);
+    return html`<section class="bm-stack bm-stack--tight"><h2 class="bm-h2">${child ? "아이가 고를 수 있는 음식" : "어르신께 추천할 메뉴"}</h2>
+      <p class="bm-sub">${child ? "고른 음식만 아이 화면에 그림으로 보여요. 알레르기 정보가 없는 메뉴는 고를 수 없어요." : "어르신 추천은 건강·알레르기 기준을 먼저 지키고, 그 안에서 여기서 정한 대로 보여요."}</p>
+      ${child ? "" : html`<fieldset class="bm-fieldset bm-stack bm-stack--tight"><legend class="bm-sr-only">메뉴 범위</legend>
+        <label class="bm-check"><input type="radio" name="menus_mode" value="all" data-change="menumode" ${!listMode ? raw("checked") : ""}><span class="bm-check__box"></span><span>모든 메뉴(빼는 메뉴만 고르기)</span></label>
+        <label class="bm-check"><input type="radio" name="menus_mode" value="allowlist" data-change="menumode" ${listMode ? raw("checked") : ""}><span class="bm-check__box"></span><span>고른 메뉴만</span></label></fieldset>`}
+      ${!ms ? loading() : !ms.ok ? inlineError(ms.err, "retry", "메뉴") : html`
+        <div id="allow-menus" class="bm-stack bm-stack--tight" ${listMode ? "" : raw("hidden")}>${child ? "" : html`<p class="bm-key">추천할 메뉴 고르기</p>`}${groups("allow_m", allowed, true)}
+          ${child && !allowed.length ? notice("warning", "허용한 음식이 없어요", "아이 화면에 아무것도 보이지 않아요.") : ""}</div>
+        ${child ? "" : html`<div id="excl-menus" class="bm-stack bm-stack--tight" ${listMode ? raw("hidden") : ""}><p class="bm-key">빼는 메뉴(골라도 돼요)</p><p class="bm-sub">고른 메뉴는 어르신 추천과 주문에서 빠져요.</p>${groups("excl_m", excluded, false)}</div>`}
+        <button type="button" class="bm-btn bm-btn--primary" data-act="saveMenus">허용 메뉴 저장</button>`}</section>`;
   }
 
   function screenTab(c) {

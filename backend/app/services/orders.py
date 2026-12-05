@@ -114,9 +114,19 @@ def load_visible(conn, actor, public_id: str, *, action: str = "view"):
     raise errors.not_found("주문을 찾을 수 없어요")
 
 
+def for_viewer(out: dict, actor) -> dict:
+    """아이에게 보내는 주문 모양: 결제 id·다음 결제 동작·결제 책임자 정보를 뺀다(T-10). 메뉴 가격은 보인다(D30 카드와 같다)."""
+    if actor is None or actor.role != "child":
+        return out
+    if out.get("payment"):
+        out["payment"] = {"status": out["payment"]["status"]}
+    out.pop("placed_by", None)
+    return out
+
+
 def get(conn, actor, public_id: str) -> dict:
     with tx(conn):
-        return serialize(conn, load_visible(conn, actor, public_id))
+        return for_viewer(serialize(conn, load_visible(conn, actor, public_id)), actor)
 
 
 def _kst_day_start_utc(day: str) -> str:
@@ -157,7 +167,7 @@ def list_orders(conn, actor, *, for_user_id: int | None, active: bool | None, st
             where.append("id < ?")
             params.append(b["id"])
         rows = conn.execute(f"SELECT * FROM orders WHERE {' AND '.join(where)} ORDER BY id DESC LIMIT ?", params + [limit + 1]).fetchall()
-        return {"orders": [serialize(conn, o, short=True) for o in rows[:limit]], "has_more": len(rows) > limit}
+        return {"orders": [for_viewer(serialize(conn, o, short=True), actor) for o in rows[:limit]], "has_more": len(rows) > limit}
 
 
 def list_active(conn, actor, *, for_user_id: int | None) -> dict:
@@ -165,7 +175,7 @@ def list_active(conn, actor, *, for_user_id: int | None) -> dict:
         subj = access.resolve_subject(conn, actor, for_user_id, "orders", action="view", resource="orders.active")
         rows = conn.execute(f"SELECT * FROM orders WHERE user_id = ? AND status IN ({','.join('?' * len(S.IN_PROGRESS))}) ORDER BY id DESC",
                             (subj, *S.IN_PROGRESS)).fetchall()
-        return {"orders": [serialize(conn, o) for o in rows]}
+        return {"orders": [for_viewer(serialize(conn, o), actor) for o in rows]}
 
 
 # ---------------------------------------------------------------- 만들기
@@ -306,10 +316,20 @@ def create(conn, actor, *, idem_key: str | None, for_user_id: int | None, confir
                            code=e.code, amount=ev.amounts["total_amount"] if ev else None, items=ev.spec.items if ev else [], via=via)
         raise
     nxt = after_commit_next(conn, oid, approval_id, actor.user_id)
-    body = {"order": serialize(conn, order_status.get_order(conn, oid)), "next": nxt}
+    if actor.role == "child":
+        nxt = child_next(nxt)
+    body = {"order": for_viewer(serialize(conn, order_status.get_order(conn, oid)), actor), "next": nxt}
     with tx(conn):
         idempotency.finish(conn, actor.user_id, endpoint, key, 201, body)
     return 201, body
+
+
+def child_next(nxt: dict) -> dict:
+    """아이는 결제창을 열지 않는다. 보호자가 결제해야 하면 '기다리기'로 보인다."""
+    action = nxt["action"]
+    if action in ("open_checkout", "wait_guardian_payment"):
+        action = "wait_approval" if nxt.get("approval_id") else "wait_guardian_payment"
+    return {"action": action, "payment_id": None, "approval_id": nxt.get("approval_id")}
 
 
 # ---------------------------------------------------------------- 취소·확인·다시 주문
@@ -355,10 +375,12 @@ def cancel(conn, actor, public_id: str, *, idem_key: str | None, reason_code: st
         if saved:
             return saved.body
         o = load_visible(conn, actor, public_id, action="update")
-        if actor.role == "child":
-            raise errors.forbidden("forbidden_role", "이 계정으로는 할 수 없는 일이에요")
+        if actor.role == "child" and o["user_id"] != actor.user_id:
+            raise errors.not_found("주문을 찾을 수 없어요")
         actor_type = "guardian" if (actor.role == "guardian" and actor.user_id != o["user_id"]) else "customer"
         mode = cancel_mode(conn, o["status"])
+        if actor.role == "child" and mode != "direct":     # D30: 아이는 가게가 받기 전에만 취소(그 뒤는 보호자가)
+            raise errors.conflict("cannot_cancel", "가게가 벌써 음식을 준비하고 있어요. 엄마 아빠에게 말해 주세요")
         if mode == "direct":
             res = cancel_direct(conn, o, actor_type=actor_type, actor_user_id=actor.user_id, reason_code=reason_code, reason_text=reason_text)
             result = "canceled"
@@ -381,7 +403,7 @@ def cancel(conn, actor, public_id: str, *, idem_key: str | None, reason_code: st
             result = "cancel_requested"
         else:
             raise errors.conflict("cannot_cancel", "음식을 만들기 시작해서 앱에서는 취소할 수 없어요. 문의를 남기거나 보호자에게 도움을 요청해 주세요")
-        body = {"order": serialize(conn, order_status.get_order(conn, o["id"])), "result": result}
+        body = {"order": for_viewer(serialize(conn, order_status.get_order(conn, o["id"])), actor), "result": result}
         idempotency.finish(conn, actor.user_id, endpoint, key, 200, body)
     if refund_oid is not None:
         request_refund_after_commit(refund_oid, reason="canceled_by_customer", by_user_id=actor.user_id, conn=conn)
@@ -402,7 +424,7 @@ def acknowledge(conn, actor, public_id: str) -> dict:
             others = [u for u in aud["user_ids"] if u != actor.user_id]
             events.emit(conn, "order.acknowledged", user_ids=others, payload={"order_id": o["public_id"], "is_test": True}, order_id=o["id"],
                         notify=True, title="음식을 받았어요", body=f"{actor.display_name}님이 '확인했어요'를 눌렀어요")
-        return {"order": serialize(conn, order_status.get_order(conn, o["id"]))}
+        return {"order": for_viewer(serialize(conn, order_status.get_order(conn, o["id"])), actor)}
 
 
 def _option_ids_by_names(conn, menu_id: int, picked: list) -> list[int] | None:

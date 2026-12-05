@@ -48,6 +48,6 @@
 - T035 | P10 | devops(Manager 직접) | 공개 베타 배포(서버13 + 임시 터널) | DONE(공개 주소에서 어르신 주문→승인→테스트 결제→가게→배달→도착 통과) | 1 | deploy/run_beta.sh, tests/web/e2e_public*.py
 
 ## 6차 (2026-12-05) — CEO 추가 지시(D30~D32)
-- T036 | P5 | backend-engineer | 아동 간편 주문·구성원별 메뉴 설정·데모 가족 4명 | DOING | 1 |
-- T037 | P6 | backend-engineer(+voice) | 식사 후 별점 요청·0~5점·별점 반영 추천 | DOING | 1 |
-- T038 | P5 | frontend-engineer | 아동 간편 주문 화면·여러 구성원 관리·별점 화면 | DOING | 1 |
+- T036 | P5 | backend-engineer | 아동 간편 주문·구성원별 메뉴 설정·데모 가족 4명 | DONE(전체 455 통과, 하늘 바로 결제·별 승인 흐름 실측) | 1 |
+- T037 | P6 | backend-engineer(+voice) | 식사 후 별점 요청·0~5점·별점 반영 추천 | DONE(부분: 리뷰 14·음성 32 통과, 음성 연결 분기 1곳 남음) | 1 |
+- T038 | P5 | frontend-engineer | 아동 간편 주문 화면·여러 구성원 관리·별점 화면 | DONE(child 12·senior 19·guardian 37·app 16 통과) | 1 |

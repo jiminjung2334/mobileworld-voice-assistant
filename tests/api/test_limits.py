@@ -72,14 +72,17 @@ def test_link_not_active_put_409(api):
     assert g.get(f"/api/family/members/{s.member_id}/spending").status_code == 403
 
 
-def test_preschool_locked_and_child_always(api, db):
+def test_preschool_approval_switch_D30(api, db):
+    """D30(T036): 미취학 '항상 승인'은 없어졌다. 기본 꺼짐, 보호자가 '주문마다 내 허락 받기'를 켜면 child_always."""
     fam, g, c, rid, mid = setup_member(api, child_band="preschool", consent="mock_pm_ok")
     url = f"/api/family/members/{c.member_id}/limits"
     lim = g.ok("GET", url)["limits"]
-    assert lim["always_require_approval"] is True and lim["always_require_approval_locked"] is True
-    for body in ({"always_require_approval": False}, {"auto_approve_within_limits": True}):
-        r = g.put(url, json=body)
-        assert r.status_code == 409 and err(r) == "preschool_approval_locked"
+    assert lim["always_require_approval"] is False and lim["always_require_approval_locked"] is False
+    o = place(api, db, c.user_id, rid, [(mid, 1)])
+    assert not o["decision"].requires_approval and o["next"].next_action == "none"
+    lim = g.ok("PUT", url, json={"require_approval_each_order": True})["limits"]
+    assert lim["always_require_approval"] is True and lim["require_approval_each_order"] is True
+    assert err(g.put(url, json={"require_approval_each_order": True, "always_require_approval": False})) == "invalid_limits"
     o = place(api, db, c.user_id, rid, [(mid, 1)])
     assert o["decision"].approval_reasons == ("child_always",)
     # 아동 세션은 한도·승인 API 를 쓸 수 없다(FR-100)
@@ -223,7 +226,7 @@ def test_allowed_menu_ids_and_menu_endpoints(api, db):
     with pytest.raises(LimitBlocked) as e:
         place(api, db, c.user_id, rid, [(mid, 1)])
     assert e.value.code == "menu_not_allowed"
-    assert place(api, db, c.user_id, rid, [(mid2, 1)])["decision"].approval_reasons[0] == "child_always"
+    assert "child_always" not in place(api, db, c.user_id, rid, [(mid2, 1)])["decision"].approval_reasons     # D30
 
 
 def test_guardian_placed_order_skips_blocks(api, db):

@@ -61,6 +61,13 @@ export function shopRoutes(S) {
     if ((a && a.result === "unknown") || m.allergen_status === "unknown") return badge("warning", "알레르기 정보 없음", "info");
     return "";
   }
+  /* 메뉴 평점(D32): 서버의 rating 칸 {average, count, is_demo} 또는 숫자. 없으면 아무것도 보이지 않는다 */
+  function ratingLine(rt) {
+    if (rt == null) return "";
+    const r = typeof rt === "number" ? { average: rt } : rt;
+    if (r.average == null || r.count === 0) return "";
+    return html`<span class="bm-menu-card__desc">${icon("star", "bm-icon--sm")} ${Number(r.average).toFixed(1)}점${r.count != null ? ` (${r.count}명)` : ""}${r.is_demo ? " · 데모 리뷰 포함" : ""}</span>`;
+  }
   function menuCard(m, rest) {
     const prep = rest ? isPrep(rest) : !!m.source;
     const soldout = m.sold_out;
@@ -71,6 +78,7 @@ export function shopRoutes(S) {
         ${m.description ? html`<span class="bm-menu-card__desc">${m.description}</span>` : ""}
         <span class="bm-row bm-row--tight"><span class="bm-price">${m.price == null ? "가격 미확인" : won(m.price)}</span>${soldout ? badge("soldout", "품절") : ""}${allergyMark(m)}${!prep && !soldout && m.orderable === false && m.not_orderable_reason && m.not_orderable_reason !== "restaurant_not_orderable" ? badge("", MENU_REASON[m.not_orderable_reason] ? "주문 불가" : m.not_orderable_reason) : ""}</span>
         ${prep ? sourceLine(m.source) : ""}
+        ${!prep ? ratingLine(m.rating) : ""}
       </span>
       ${menuPhoto(m, rest)}
       ${icon("chevron-right", "bm-menu-card__chev")}
@@ -361,8 +369,10 @@ export function shopRoutes(S) {
       </span></div></li>`)}</ul>
       ${rv.data.has_more ? html`<button type="button" class="bm-btn bm-btn--block" data-act="more-reviews">리뷰 더 보기</button>` : ""}`;
   }
+  /* 별점 0~5(D32, 0점 허용). cur 가 null 이면 아무것도 고르지 않은 상태 */
   const ratingField = (cur) => html`<fieldset class="bm-field bm-fieldset" data-field="rating"><legend class="bm-label">별점</legend><div class="bm-segment" role="radiogroup">
-    ${[1, 2, 3, 4, 5].map((n) => html`<label class="bm-seg-radio"><input type="radio" name="rating" value="${n}" ${cur === n ? raw("checked") : ""}><span>${n}점</span></label>`)}</div></fieldset>`;
+    ${[0, 1, 2, 3, 4, 5].map((n) => html`<label class="bm-seg-radio"><input type="radio" name="rating" value="${n}" ${cur === n ? raw("checked") : ""}><span>${n}점</span></label>`)}</div>
+    <p class="bm-hint">0점은 별로였어요, 5점은 아주 좋았어요.</p></fieldset>`;
   async function editReview(id, c) {
     const v = c.state.reviews.data.reviews.find((x) => String(x.id) === String(id));
     const fd = await sheet({ title: "리뷰 고치기", body: html`${ratingField(v.rating)}<div class="bm-field"><label class="bm-label" for="rv-b">내용</label><textarea class="bm-textarea" id="rv-b" name="body" maxlength="1000">${v.body || ""}</textarea></div>`, confirm: "고치기" });
@@ -836,14 +846,15 @@ export function shopRoutes(S) {
       return html`<div class="bm-stack">${back(`#/order/${o.id}`, "주문으로")}<h1 class="bm-h1">리뷰 쓰기</h1>
         <p class="bm-key">${o.restaurant.name} · ${itemsText(o.items)}</p>
         ${o.restaurant.is_demo ? notice("demo", "데모 가게 리뷰예요", "데모 가게에 쓴 리뷰는 '데모 리뷰'로 표시돼요.") : ""}
-        <form class="bm-stack" data-form="review" novalidate>${ratingField(0)}
+        <form class="bm-stack" data-form="review" novalidate>${ratingField(null)}
           <div class="bm-field"><label class="bm-label" for="rv-body">내용(골라도 돼요)</label><textarea class="bm-textarea" id="rv-body" name="body" maxlength="1000" placeholder="맛, 양, 포장은 어땠나요?"></textarea></div>
           <button type="submit" class="bm-btn bm-btn--primary bm-btn--block">올리기</button></form></div>`;
     },
     forms: {
       async review(f, e, c) {
-        const rating = Number((new FormData(f)).get("rating"));
-        if (!rating) { showFieldErrors(f, { rating: "별점을 골라 주세요." }); return; }
+        const rv = (new FormData(f)).get("rating");
+        if (rv == null) { showFieldErrors(f, { rating: "별점을 골라 주세요(0점도 고를 수 있어요)." }); return; }
+        const rating = Number(rv);
         const b = f.querySelector("[type=submit]"); setBusy(b, true, "올리는 중");
         try { await api("POST", `/api/orders/${c.state.order.id}/review`, { rating, body: f.body.value.trim() || undefined }); toast("리뷰를 올렸어요"); go(`#/store/${c.state.order.restaurant.id}?tab=reviews`); }
         catch (err) { setBusy(b, false); if (err.fields) showFieldErrors(f, err.fields); else await sheet({ title: "올리지 못했어요", desc: errMsg(err), cancel: "확인" }); }

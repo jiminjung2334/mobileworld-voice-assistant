@@ -2,8 +2,8 @@
 """어르신 화면(web/senior/) 브라우저 점검 — T031, frontend-engineer.
 
 접근성 문서(docs/05_accessibility_requirements.md 6장) C1~C20 중 화면 단위 항목을 실제 렌더 결과로 잰다.
-먼저 서버를 띄운다:  scripts/run_dev.sh 8651
-사용:  python3 tests/web/check_senior.py [--base http://127.0.0.1:8651] [--shots] [--no-c11]
+먼저 서버를 띄운다:  scripts/run_dev.sh 8664
+사용:  python3 tests/web/check_senior.py [--base http://127.0.0.1:8664] [--shots] [--no-c11]
 
 두 부분으로 나눈다(섞어서 세지 않는다).
   A. 실제 서버: 데모 어르신으로 로그인 → 홈 → 설정 바꾸기(서버 저장 확인) → 도움 요청(보호자 쪽 API 로 도착 확인)
@@ -16,7 +16,7 @@ import argparse, json, os, re, sys, time
 from playwright.sync_api import sync_playwright
 
 ap = argparse.ArgumentParser()
-ap.add_argument("--base", default="http://127.0.0.1:8651")
+ap.add_argument("--base", default="http://127.0.0.1:8664")
 ap.add_argument("--shots", action="store_true")
 ap.add_argument("--no-c11", action="store_true", help="60초 기다리는 C11 을 건너뛴다")
 args = ap.parse_args()
@@ -115,7 +115,7 @@ def rec(cid, scene, ok, memo=""):
     results.setdefault(cid, []).append((scene, ok, memo))
 
 
-def measure(page, scene, menu_screen=False, check_primary=False, settings_screen=False):
+def measure(page, scene, menu_screen=False, check_primary=False, settings_screen=False, rate_screen=False):
     page.wait_for_timeout(250)
     m = page.evaluate(MEASURE, SENIOR)
     rec("C1", scene, not m["fontViol"], f"최소 {m['minFont']}px, 미달 {len(m['fontViol'])}")
@@ -129,7 +129,10 @@ def measure(page, scene, menu_screen=False, check_primary=False, settings_screen
         cm = page.evaluate(MEASURE, {**SENIOR, "crossOnly": True}); page.evaluate(f"window.scrollTo(0, {y0})")
     cross_v = cm["gapViol"] if cm else []
     rec("C8", scene, not m["gapViol"] and not cross_v, f"최소 간격 {m['minGap']}px(도움 줄과 본문 {cm['minGap'] if cm else '-'}px), 미달 {len(m['gapViol']) + len(cross_v)} {(m['gapViol'] + cross_v)[:2]}")
-    if settings_screen:
+    if rate_screen:
+        # S-11 별점: CEO 결정 D32 가 별 0~5(6단계)를 정했다. 별 단계 6개 + 나중에 하기는 3개 기준을 넘는 예외로 따로 표시한다.
+        rec("C9", scene + " (S-11 예외: D32 별 0~5)", m["choices"] <= 8, f"선택지 {m['choices']}(별 6 + 나중에 1 + 아래 약관 줄 1) — 3개 기준을 넘는 예외, 사람 확인 필요")
+    elif settings_screen:
         # S-09 명세: "한 화면에 설정 4개 → 스크롤 허용". 고르기 묶음(segment·switch) 하나를 선택지 하나로 센다. 예외로 따로 표시한다.
         groups = page.evaluate("""() => { const vis = e => e.getBoundingClientRect().height > 0;
           const g = [...document.querySelectorAll('main .bm-segment, main .bm-switch')].filter(vis).length;
@@ -155,7 +158,7 @@ def shot(page, name):
     if not args.shots:
         return
     os.makedirs(SHOT_DIR, exist_ok=True)
-    p = os.path.join(SHOT_DIR, f"v6_senior_{name}.png")
+    p = os.path.join(SHOT_DIR, f"v6_d30_senior_{name}.png")
     page.screenshot(path=p, full_page=True)
     shots.append(os.path.relpath(p, os.path.join(os.path.dirname(__file__), "..", "..")))
 
@@ -186,7 +189,7 @@ def reco_menu(i, name, price, img):
             "image_url": f"/shared/img/sample_menus/{img}.jpg", "image_is_example": True, "orderable": True, "tags": [], "allergen_status": "declared",
             "reason": "자주 드신 메뉴예요", "restaurant": RESTAURANT, "total_preview": {"items_amount": price, "delivery_fee": 2000, "total_amount": price + 2000},
             "allergy_check": {"result": "not_listed", "matched": [], "info": "declared"}}
-MOCK_RECO = {"for_user_id": 2, "cards": [reco_menu(1, "들깨미역국 정식", 8500, "m01"), reco_menu(2, "된장찌개 정식", 8000, "m07"), reco_menu(3, "전복죽", 10000, "m04")],
+MOCK_RECO = {"for_user_id": 2, "cards": [reco_menu(1, "들깨미역국 정식", 8500, "m01"), {**reco_menu(2, "된장찌개 정식", 8000, "m07"), "reason": "다른 분들이 좋아했어요(★4.6, 12명)"}, reco_menu(3, "전복죽", 10000, "m04")],
              "more": [reco_menu(4, "고등어구이 정식", 9500, "m02"), reco_menu(5, "단호박죽", 7000, "m05"), reco_menu(6, "잔치국수", 6000, "m11"), reco_menu(7, "소불고기", 11000, "m09")],
              "disclaimer": "건강 기준은 의학적 기준이 아니에요.", "log_id": 1, "algorithm_version": "mock"}
 def mock_cart(menu, requires_approval):
@@ -370,12 +373,22 @@ def main():
         store = {"console": [], "pageerror": [], "bad": []}
         ctx = new_ctx(br); demo_login(ctx, "senior", "senior")
         page = ctx.new_page(); watch(page, store)
-        S = {"order_status": "awaiting_approval", "requires_approval": True, "order_posts": [], "cancel_posts": []}
+        S = {"order_status": "awaiting_approval", "requires_approval": True, "order_posts": [], "cancel_posts": [], "reviews": [], "event": None, "ev_sent": False}
         pick = MOCK_RECO["cards"][0]
 
         def h(route):
             req = route.request; u = req.url.replace(BASE, ""); m = req.method
             J = lambda d, s=200: route.fulfill(status=s, content_type="application/json", body=json.dumps(d, ensure_ascii=False))
+            if u.startswith("/api/events"):
+                if "after=" in u and S["event"] and not S["ev_sent"]:
+                    S["ev_sent"] = True; return J({"events": [S["event"]], "last_id": 999, "has_more": False})
+                return J({"events": [], "last_id": 998, "has_more": False, "poll_interval_ms": 3000})
+            if u.startswith("/api/reviews/pending"): return J({"orders": []})
+            if u == "/api/orders/ord_mock2/review":
+                S["reviews"].append(json.loads(req.post_data)); return J({"review": {"id": 1, "rating": S["reviews"][-1]["rating"]}}, 201)
+            if u == "/api/orders/ord_mock2":
+                o = mock_order("delivered", 3, "none", pick); o.update({"id": "ord_mock2", "is_active": False, "status_label": "도착", "status_desc": "음식이 도착했어요", "acknowledged_at": "2026-12-05T03:30:00.000Z", "review_id": None})
+                return J({"order": o})
             if u.startswith("/api/recommendations/feedback"): return J({"ok": True})
             if u.startswith("/api/recommendations"): return J(MOCK_RECO)
             if u.startswith("/api/orders/active"): return J({"orders": []})
@@ -400,13 +413,15 @@ def main():
                 else: o = mock_order("awaiting_approval", None, "direct", pick)
                 return J({"order": o})
             return route.continue_()
-        page.route(re.compile(r".*/api/(recommendations|orders|cart|limits).*"), h)
+        page.route(re.compile(r".*/api/(recommendations|orders|cart|limits|events|reviews).*"), h)
 
         for (w, hgt) in [(390, 844), (360, 640)]:
             page.set_viewport_size({"width": w, "height": hgt})
             page.goto(BASE + "/senior/#home"); page.wait_for_selector(".bm-menu-card")
             measure(page, f"B 홈 {w}", menu_screen=True)
         page.set_viewport_size({"width": 390, "height": 844}); shot(page, "home_mock")
+        rs = page.locator(".bm-menu-card .sr-reason")
+        rec("흐름", "B 추천 카드에 서버 reason 표시(별점 이유 포함)", rs.count() == 3 and "★4.6, 12명" in page.locator(".sr-section").first.inner_text(), f"이유 줄 {rs.count()}")
         page.goto(BASE + "/senior/#more"); page.wait_for_selector("text=다른 메뉴예요")
         measure(page, "B 다른 메뉴", menu_screen=True); shot(page, "more_mock")
         # 확인 화면 360×640 (C10, C14)
@@ -442,6 +457,27 @@ def main():
         txt = page.locator("main").inner_text()
         rec("흐름", "B 조리 중 → 취소 대신 이유 + 연락 요청", "취소할 수 없어요" in txt and "연락 요청" in txt, "")
         measure(page, "B 주문 상태(조리 중)"); shot(page, "status_mock")
+        # 별점(D32): 도착한 주문 → 별점 주기 → 큰 별 0~5 → 0개 저장
+        page.goto(BASE + "/senior/?r=rate#status/ord_mock2"); page.wait_for_selector("text=별점 주기")
+        page.get_by_role("button", name="별점 주기").click(); page.wait_for_selector(".sr-rate-btn")
+        n_star = page.locator(".sr-rate-btn").count(); h1 = page.locator("h1").inner_text()
+        rec("흐름", "B 별점 화면: 큰 별 0~5(6개) + 나중에 하기", n_star == 6 and "어떠셨어요" in h1 and page.get_by_role("button", name="나중에 하기").count() == 1, f"별 버튼 {n_star}, 제목 {h1}")
+        measure(page, "B 별점", rate_screen=True); shot(page, "rate_mock")
+        page.locator(".sr-rate-btn[data-v='0']").click(); page.wait_for_selector("text=별 0개를 주셨어요")
+        rec("흐름", "B 별 0개 저장(POST review rating 0, 글 없음)", S["reviews"] == [{"rating": 0}], str(S["reviews"]))
+        # review.prompt 이벤트 → 별점 화면 + 음성 위젯 알림(bm:review-prompt)
+        S["event"] = {"id": 999, "type": "review.prompt", "payload": {"order_id": "ord_mock2", "menu_names": [pick["name"]], "restaurant": RESTAURANT, "question": "방금 드신 들깨미역국 정식 어떠셨어요?"}}
+        page.goto(BASE + "/senior/?r=ev#home"); page.wait_for_selector(".bm-menu-card")
+        page.evaluate("window.__rp = null; window.addEventListener('bm:review-prompt', e => { window.__rp = e.detail; })")
+        try:
+            page.wait_for_url(re.compile(r"#rate/ord_mock2"), timeout=9000); okev = True
+        except Exception:
+            okev = False
+        rp = page.evaluate("window.__rp")
+        rec("흐름", "B review.prompt 이벤트 → 별점 화면·음성 위젯 알림", okev and bool(rp) and rp.get("order_id") == "ord_mock2", f"{page.url.split('#')[-1]} / 위젯 이벤트 {rp}")
+        if okev:
+            page.wait_for_selector(".sr-rate-btn"); page.get_by_role("button", name="나중에 하기").click(); page.wait_for_selector(".bm-menu-card")
+            rec("흐름", "B 나중에 하기 → 홈", "#home" in page.url, "")
         b_console = [c for c in store["console"] if "Failed to load resource" not in c]
         b_bad = [b for b in store["bad"] if not (b[0] == 404 and b[2].startswith("/api/"))]
         rec("C20", "B 전체", not b_console and not store["pageerror"] and not b_bad, f"콘솔 {len(b_console)}, 페이지 오류 {store['pageerror'][:2]}, 4xx/5xx(아직 없는 API 404 제외) {b_bad}")

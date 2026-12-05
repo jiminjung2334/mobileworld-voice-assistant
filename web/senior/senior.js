@@ -9,7 +9,7 @@
   const esc = BM.esc, won = BM.won;
   const ic = (n) => `<svg class="bm-icon" aria-hidden="true"><use href="/shared/icons/sprite.svg#${n}"></use></svg>`;
   const S = { me: null, link: null, route: "", param: "", reco: null, moreAt: 0, pick: null, cart: null,
-              orderKey: null, cancelKey: null, order: null, flash: null, opts: null, lastFocus: null };
+              orderKey: null, cancelKey: null, order: null, flash: null, opts: null, lastFocus: null, pending: [], later: new Set() };
   const ACTIVE_DONE = ["paid", "accepted", "cooking", "ready", "delivering", "delivered", "picked_up"];
   const ENDED = ["canceled", "store_rejected", "payment_failed", "approval_rejected", "approval_expired"];
   const NOW_TEXT = { paid: "가게에 주문을 보냈어요", accepted: "주문을 받았어요", cooking: "음식을 만들고 있어요", ready: "음식이 다 됐어요",
@@ -118,6 +118,7 @@
     return `<button type="button" class="bm-menu-card" data-act="pick" data-src="${src}" data-idx="${idx}">
       <span class="bm-menu-card__text"><span class="bm-menu-card__name">${esc(m.name)}</span>
         <span class="sr-card-meta"><span class="bm-sub">${esc((m.restaurant && m.restaurant.name) || m.restaurant_name || "")}</span>${demoBadge(m.restaurant)}</span>
+        ${m.reason ? `<span class="bm-sub sr-reason">${ic(/★|별점|좋아했/.test(m.reason) ? "star" : "check")}${esc(m.reason)}</span>` : ""}
         <span class="bm-price">${won(m.price)}</span></span>
       ${photo(...imgOf(m), "bm-menu-card__photo")}${ic("chevron-right").replace('class="bm-icon"', 'class="bm-icon bm-menu-card__chev"')}</button>`;
   }
@@ -140,6 +141,8 @@
       h += notice("warning", "alert", BLOCK_TEXT[c] || lim.value.message || "지금은 주문할 수 없어요.", `${who()}께 물어봐 주세요.`);
     }
     if (S.link && S.link.monitoring_notice) h += notice("demo", "eye", `${ga(who())} 주문 내역을 볼 수 있어요`, "");
+    const pr = S.pending.find((x) => !S.later.has(String(x.order_id)));
+    if (pr) h += notice("", "star", `방금 드신 ${pr.name || "음식"} 어떠셨어요?`, "", `<button type="button" class="bm-btn bm-btn--block" data-act="go" data-to="rate/${esc(pr.order_id)}">별점 주기</button>`);
     if (reco.status === "rejected") { if (reco.reason.status === 401) throw reco.reason; return h + errorHtml(reco.reason); }
     S.reco = reco.value || {};
     const cards = (S.reco.cards || []).filter((m) => m.price != null).slice(0, 3);
@@ -280,10 +283,26 @@
     if (arrived) {
       if (!o.acknowledged_at) h += '<button type="button" class="bm-btn bm-btn--primary bm-btn--lg bm-btn--block" data-act="ack">잘 받았어요</button>';
       else h += notice("success", "check-circle", "잘 받았다고 알렸어요", "");
+      if (!o.review_id) h += `<button type="button" class="bm-btn bm-btn--block" data-act="go" data-to="rate/${esc(o.id)}">${ic("star")}별점 주기</button>`;
     }
     h += orderLine(o);
     if ((o.history || []).some((x) => x.demo_auto)) h += '<p class="bm-sub">데모 가게라서 단계가 자동으로 넘어가요.</p>';
     h += notice("demo", "info", "테스트 주문이에요", (o.delivery && o.delivery.is_test) || o.is_test ? "실제로 배달되지 않아요. 실제 돈도 나가지 않아요." : "");
+    return h;
+  }
+
+  /* ── S-11 별점(D32): 큰 별 0~5개. 0개도 고를 수 있다. 글은 받지 않는다(어르신은 누르기만) ── */
+  const RATE_WORD = ["별로였어요", "조금 아쉬웠어요", "그저 그랬어요", "괜찮았어요", "맛있었어요", "아주 좋았어요"];
+  const starRow = (n) => `<span class="sr-stars" aria-hidden="true">${[1, 2, 3, 4, 5].map((i) => `<span class="${i <= n ? "is-on" : ""}">${ic("star")}</span>`).join("")}</span>`;
+  async function screenRate(id) {
+    const o = (S.order = (await BM.api("GET", "/api/orders/" + encodeURIComponent(id))).order);
+    const nm = itemsText(o.items).replace(/ 1개$/, "");
+    if (o.review_id) return `<h1 class="bm-h1">별점을 주셨어요</h1>${notice("success", "check-circle", "고맙습니다", "주신 별점은 다른 분들 추천에 쓰여요.")}<button type="button" class="bm-btn bm-btn--primary bm-btn--block" data-act="go" data-to="home">처음으로</button>`;
+    let h = `<h1 class="bm-h1">방금 드신 ${esc(nm)} 어떠셨어요?</h1><p class="bm-body">별을 골라 눌러 주세요. 0개부터 5개까지예요.</p>`;
+    h += '<div class="sr-section" role="group" aria-label="별점 고르기">' + [5, 4, 3, 2, 1, 0].map((n) =>
+      `<button type="button" class="bm-btn bm-btn--block sr-rate-btn" data-act="rate-do" data-v="${n}">${starRow(n)}<span>별 ${n}개 · ${RATE_WORD[n]}</span></button>`).join("") + "</div>";
+    h += `<button type="button" class="bm-btn bm-btn--block" data-act="rate-later" data-id="${esc(o.id)}">나중에 하기</button>`;
+    if (o.restaurant && o.restaurant.is_demo) h += '<p class="bm-sub">데모 가게 주문이에요. 별점은 데모 별점으로 표시돼요.</p>';
     return h;
   }
 
@@ -341,9 +360,9 @@
   }
 
   const TITLES = { home: "오늘 뭐 드실래요?", more: "다른 메뉴예요", confirm: "이대로 주문할까요?", wait: "주문을 기다리고 있어요", status: "주문 상태",
-                   settings: "설정", recent: "최근에 먹은 것", consent: "가족 연결 요청이 왔어요", credits: "사진 출처" };
+                   settings: "설정", recent: "최근에 먹은 것", consent: "가족 연결 요청이 왔어요", credits: "사진 출처", rate: "어떠셨어요?" };
   const SCREENS = { home: screenHome, more: screenMore, confirm: screenConfirm, wait: screenWait, status: screenStatus,
-                    settings: screenSettings, recent: screenRecent, consent: screenConsent, credits: screenCredits };
+                    settings: screenSettings, recent: screenRecent, consent: screenConsent, credits: screenCredits, rate: screenRate };
 
   /* ── 확인 시트 ── */
   function openSheet(html) {
@@ -397,10 +416,21 @@
   const fail = (e, title) => { if (e.status === 401) return; setFlash("danger", title, e.code === "network" ? "인터넷 연결을 확인하고 다시 해 주세요." : (e.status === 404 && e.code === "not_found" ? "이 기능은 아직 준비 중이에요." : e.message)); render(true); };
 
   const ACTS = {
-    go: (b) => go(b.dataset.to),
+    go: (b) => { const [r, id] = b.dataset.to.split("/"); go(r, id); },
     retry: () => render(),
     "hist-back": () => (history.length > 1 ? history.back() : go("home")),
     "sheet-close": () => closeSheet(),
+    "rate-later": (b) => { S.later.add(String(b.dataset.id)); go("home"); },
+    "rate-do": (b) => busy(b, async () => {
+      const id = S.order.id, v = Number(b.dataset.v);
+      try {
+        await BM.api("POST", "/api/orders/" + encodeURIComponent(id) + "/review", { rating: v });
+        dropPending(id); S.route = "home"; setFlash("success", `별 ${v}개를 주셨어요. 고맙습니다`, "주신 별점은 다른 분들 추천에 쓰여요."); go("home");
+      } catch (e) {
+        if (e.code === "review_exists") { dropPending(id); S.route = "home"; setFlash("success", "이미 별점을 주셨어요", ""); return go("home"); }
+        fail(e, "별점을 저장하지 못했어요");
+      }
+    }),
     "open-order": (b) => go(b.dataset.st === "awaiting_approval" || b.dataset.st === "awaiting_payment" ? "wait" : "status", b.dataset.id),
     "more-page": (b) => { S.moreAt = Math.max(0, S.moreAt + Number(b.dataset.v)); render(); },
     pick: (b) => busy(b, async () => {
@@ -526,9 +556,27 @@
       if (ev.type === "help.seen") setFlash("success", `${ga(who())} 도움 요청을 봤어요`, "");
       if (ev.type === "ui_settings.changed") BM.api("GET", "/api/ui-settings").then((r) => { S.me.ui_settings = r.ui_settings; applyUi(r.ui_settings); }).catch(() => {});
       if (/^family\./.test(ev.type)) loadLink().catch(() => {});
+      if (ev.type === "review.prompt") reviewPrompt(normPending(ev.payload || {}));
     }
     clearTimeout(refreshT);
     refreshT = setTimeout(() => { if ($host.hidden && (flashed || ["home", "wait", "status", "recent"].includes(S.route))) render(true); }, 300);
+  }
+  /* ── 별점 요청(D32): review.prompt 이벤트·GET /api/reviews/pending. 음성이 켜져 있으면 소리로도 묻고,
+       음성 위젯에는 bm:review-prompt 이벤트로 알린다(위젯이 rate_order 로 대화를 이어 간다) ── */
+  const normPending = (x) => ({ order_id: x.order_id || x.id, name: (x.menu_names && x.menu_names[0]) || (x.items && x.items[0] && x.items[0].name) || x.menu_name || "" });
+  const dropPending = (id) => { S.pending = S.pending.filter((x) => String(x.order_id) !== String(id)); };
+  async function loadPending() {
+    try { const r = await BM.api("GET", "/api/reviews/pending", undefined, { noRedirect: true }); S.pending = (r.orders || r.pending || r.items || []).map(normPending).filter((x) => x.order_id); }
+    catch (e) { S.pending = []; }
+  }
+  function reviewPrompt(p) {
+    if (!p.order_id || S.later.has(String(p.order_id))) return;
+    if (!S.pending.some((x) => String(x.order_id) === String(p.order_id))) S.pending.unshift(p);
+    const q = `방금 드신 ${p.name || "음식"} 어떠셨어요? 별 0개에서 5개 중에 몇 개 주실래요?`;
+    try { window.dispatchEvent(new CustomEvent("bm:review-prompt", { detail: { order_id: p.order_id, menu_name: p.name, question: q } })); } catch (e) { /* 위젯 없음 */ }
+    const u = S.me && S.me.ui_settings;
+    if (u && u.voice_enabled) speak(q);
+    if ($host.hidden && ["home", "status", "recent"].includes(S.route)) go("rate", p.order_id);
   }
   async function loadLink() {
     try { const r = await BM.api("GET", "/api/me/family-links"); S.link = (r.links || []).find((l) => l.status !== "ended") || null; }
@@ -547,8 +595,10 @@
     try { S.since = (await BM.api("GET", "/api/events?limit=1")).server_time || null; } catch (e) { S.since = new Date().toISOString(); }
     BM.poll(onEvents);
     await loadLink();
+    await loadPending();
     window.addEventListener("hashchange", () => render());
     if (S.link && S.link.needs_consent && location.hash !== "#consent") { location.hash = "#consent"; return; }
+    if ((!location.hash || location.hash === "#home") && S.pending.length) { location.hash = "#rate/" + S.pending[0].order_id; return; }
     render();
   }
   boot();

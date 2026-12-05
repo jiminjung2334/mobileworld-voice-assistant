@@ -307,7 +307,7 @@ def _demo_required_consents(conn, st: Settings, uid: int) -> None:
 
 
 def seed_demo_accounts(conn, st: Settings, restaurant_id: int | None) -> dict:
-    """데모 가족(보호자 1 + 어르신 1 + 아이 2), 일반 사용자, 데모 가게 사장님. 모두 지어낸 이름·주소다(is_demo=1).
+    """데모 가족(보호자 1 + 어르신 2 + 아이 2 — D31), 일반 사용자, 데모 가게 사장님. 모두 지어낸 이름·주소다(is_demo=1).
     데모 운영자(demoadmin)는 BM_DEMO_ADMIN=1 일 때만 만든다 — 진짜 운영자 계정과는 별개다."""
     area = ensure_service_areas(conn)
     demo = {}
@@ -317,12 +317,13 @@ def seed_demo_accounts(conn, st: Settings, restaurant_id: int | None) -> dict:
     fid = family.ensure_family(conn, g, auth.get_user(conn, g)["display_name"])
     senior = _demo_member(conn, st, fid, g, role="senior", name=(legacy.get("parent") or {}).get("name") or "김순자",
                           relation="어머니", title="따님", band=None)
+    senior2 = _demo_member(conn, st, fid, g, role="senior", name="박영호", relation="아버님", title="며느님", band=None)
     kid1 = _demo_member(conn, st, fid, g, role="child", name="하늘", relation="첫째", title="엄마", band="lower_elementary")
     kid2 = _demo_member(conn, st, fid, g, role="child", name="별", relation="둘째", title="엄마", band="preschool")
     general = _demo_user(conn, st, login_id="demouser", role="general", name="박일반")
     merchant = _demo_user(conn, st, login_id="demostore", role="merchant", name="데모 식당 사장님")
-    for uid in (g, senior, kid1, kid2, general):
-        _demo_address(conn, uid, g if uid in (senior, kid1, kid2) else uid, area)
+    for uid in (g, senior, senior2, kid1, kid2, general):
+        _demo_address(conn, uid, g if uid in (senior, senior2, kid1, kid2) else uid, area)
     # S-07: 가입한 계정처럼 로그인 계정(보호자·일반·사장님)에 약관·개인정보 필수 동의 기록을 남긴다(데모 시드가 대신 넣었다는 뜻).
     for uid in (g, general, merchant):
         _demo_required_consents(conn, st, uid)
@@ -343,9 +344,57 @@ def seed_demo_accounts(conn, st: Settings, restaurant_id: int | None) -> dict:
     if st.demo_admin:
         demo["admin"] = _demo_user(conn, st, login_id="demoadmin", role="admin", name="데모 운영자")
         _demo_required_consents(conn, st, demo["admin"])
-    demo.update(guardian=g, family=fid, senior=senior, child_lower=kid1, child_preschool=kid2, general=general, merchant=merchant,
-                restaurant=restaurant_id)
+    _demo_member_settings(conn, g, fid, restaurant_id, {senior: "김순자", senior2: "박영호", kid1: "하늘", kid2: "별"})
+    demo.update(guardian=g, family=fid, senior=senior, senior2=senior2, child_lower=kid1, child_preschool=kid2, general=general,
+                merchant=merchant, restaurant=restaurant_id)
     return demo
+
+
+# 구성원별 데모 설정(D30·D31, T036). 금액은 하루 한도(배달비 2,000원 포함 총액 기준), 메뉴는 데모 가게 메뉴 이름.
+# 모두 지어낸 시연 값이다. 별(미취학)은 7천 원이라 데모 메뉴(최소 7,000원 + 배달비)가 모두 한도를 넘어 보호자 승인 흐름을 보여 준다.
+DEMO_MEMBER_SETTINGS = {
+    "김순자": {"daily_max": 12000, "menus_mode": "all", "excluded": ["소불고기 정식"]},
+    "박영호": {"daily_max": 15000, "menus_mode": "allowlist",
+              "allowed": ["된장찌개 정식", "버섯두부전골", "닭가슴살 채소찜", "가자미조림 정식", "고등어구이 정식"]},
+    "하늘": {"daily_max": 9000, "menus_mode": "allowlist", "allowed": ["잔치국수", "단호박죽", "들깨미역국 정식", "소불고기 정식"],
+           "prefs": [("category_pref", "밥·면")]},
+    "별": {"daily_max": 7000, "menus_mode": "allowlist", "allowed": ["단호박죽", "잔치국수", "전복죽"],
+          "prefs": [("tag_pref", "부드러운음식")]},
+}
+
+
+def _demo_member_settings(conn, guardian_id: int, fid: int, restaurant_id: int | None, members: dict) -> None:
+    """구성원마다 한도·허용(또는 빼는) 메뉴·무인 결제 동의를 넣는다. 이미 있으면 그대로 둔다(보호자가 바꾼 값을 지키려고)."""
+    from .services import payments
+    now = clock.now_iso()
+    names = {}
+    if restaurant_id:
+        names = {r["name"]: r["id"] for r in conn.execute("SELECT id, name FROM menus WHERE restaurant_id = ? AND deleted_at IS NULL",
+                                                          (restaurant_id,))}
+    for uid, name in members.items():
+        cfg = DEMO_MEMBER_SETTINGS.get(name)
+        if not cfg:
+            continue
+        if not conn.execute("SELECT 1 FROM spending_limits WHERE member_user_id = ?", (uid,)).fetchone():
+            conn.execute("""INSERT INTO spending_limits(member_user_id, family_id, daily_max, menus_mode, always_require_approval,
+                            set_by_user_id, created_at, updated_at) VALUES (?,?,?,?,0,?,?,?)""",
+                         (uid, fid, cfg["daily_max"], cfg["menus_mode"], guardian_id, now, now))
+            for i, mname in enumerate(cfg.get("allowed", [])):
+                if mname in names:
+                    conn.execute("INSERT OR IGNORE INTO limit_allowed_menus(member_user_id, menu_id, sort_order) VALUES (?,?,?)",
+                                 (uid, names[mname], i))
+            for mname in cfg.get("excluded", []):
+                if mname in names:
+                    conn.execute("INSERT OR IGNORE INTO limit_excluded_menus(member_user_id, menu_id, created_at) VALUES (?,?,?)",
+                                 (uid, names[mname], now))
+        for kind, key in cfg.get("prefs", []):
+            put_profile_item(conn, uid, kind, key, None, source="guardian_entered", confirm_status="confirmed", by_user_id=guardian_id)
+        # 데모 가족은 보호자의 테스트 결제수단(모의 PG, 실제 카드 아님)·무인 결제 동의를 미리 넣는다 → 한도 안 주문은 바로 결제.
+        # 실제 가입한 가족은 보호자가 화면에서 동의해야 한다. 보호자가 철회한 적이 있으면 다시 넣지 않는다.
+        if not conn.execute("SELECT 1 FROM stored_method_consents WHERE guardian_user_id = ? AND member_user_id = ?",
+                            (guardian_id, uid)).fetchone():
+            conn.execute("""INSERT INTO stored_method_consents(guardian_user_id, member_user_id, provider, method_token, consent_text_version,
+                            consented_at) VALUES (?,?, 'mock', 'mock_pm_ok', ?, ?)""", (guardian_id, uid, payments.CONSENT_VERSION, now))
 
 
 def seed_demo(conn, st: Settings) -> dict:

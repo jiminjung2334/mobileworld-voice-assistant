@@ -1,24 +1,28 @@
 #!/usr/bin/env python3
-"""어린이 화면(web/child/) 브라우저 점검 — T031, frontend-engineer.
+"""어린이 화면(web/child/) 브라우저 점검 — T031 작성, T038(D30 아동 간편 주문·D32 별점)로 갱신, frontend-engineer.
 
 아동 UX 문서(docs/05_child_ux_requirements.md 7절) T-1~T-17 중 화면으로 확인할 수 있는 T-11~T-16 과
 공통 항목(가로 스크롤·대비·제목·콘솔)을 실제 렌더 결과로 잰다. T-1~T-10 은 서버 통합 테스트 몫이고, T-17(아동 사용성 평가)은 사람 참여자가 없어 미실시.
-먼저 서버를 띄운다:  scripts/run_dev.sh 8651
-사용:  python3 tests/web/check_child.py [--base http://127.0.0.1:8651] [--shots]
+먼저 서버를 띄운다:  scripts/run_dev.sh 8664
+사용:  python3 tests/web/check_child.py [--base http://127.0.0.1:8664] [--shots]
 
-  A. 실제 서버: 데모 아이(미취학 '별', 저학년 '하늘')로 로그인. 아동 요청 API(11.3)가 아직 404 면 "준비 중" 화면이 보이는지 본다.
-  B. 계약 모양 모의 응답(page.route, 테스트 안에서만): 고르기 → 확인 → 먹고 싶어요 → 기다림 → 좋대요/다음에/그만할래요, 409 문구.
+  A. 실제 서버: 데모 아이(미취학 '별', 저학년 '하늘')로 로그인해 첫 화면.
+  A2. 실제 서버 간편 주문(D30): 추천 카드 → POST /api/cart/quick → 확인 → POST /api/orders → 주문 상태.
+      하늘: 한도 안 바로 주문(→ 안 먹을래요 취소), 별: 보호자가 '주문마다 내 허락 받기'를 켠 뒤 → 물어보고 있어요 → 보호자 승인 → 좋대요(폴링).
+  B. 계약 모양 모의 응답(page.route, 테스트 안에서만): 고르기·확인·물어보고 있어요·거절·시간 지남·준비 중·도착 → 얼굴 별점 0~5(POST rating, 글 없음),
+     review.prompt 이벤트 → 별점 화면, 409 한도 문구, 쉬는 시간, 빈 목록.
      **화면 코드에는 가짜 데이터가 없다.**
 """
 import argparse, json, os, re, sys, time
 from playwright.sync_api import sync_playwright
 
 ap = argparse.ArgumentParser()
-ap.add_argument("--base", default="http://127.0.0.1:8651")
+ap.add_argument("--base", default="http://127.0.0.1:8664")
 ap.add_argument("--shots", action="store_true")
 args = ap.parse_args()
 BASE = args.base.rstrip("/")
 SHOT_DIR = os.path.join(os.path.dirname(__file__), "..", "..", "docs", "06_design_captures")
+SHOT_PREFIX = "v6_d30_child_"
 
 MEASURE = r"""
 () => {
@@ -94,7 +98,7 @@ def shot(page, name):
     if not args.shots:
         return
     os.makedirs(SHOT_DIR, exist_ok=True)
-    p = os.path.join(SHOT_DIR, f"v6_child_{name}.png"); page.screenshot(path=p, full_page=True)
+    p = os.path.join(SHOT_DIR, f"{SHOT_PREFIX}{name}.png"); page.screenshot(path=p, full_page=True)
     shots.append(os.path.relpath(p, os.path.join(os.path.dirname(__file__), "..", "..")))
 
 
@@ -113,153 +117,246 @@ def watch(page, store):
     page.on("response", lambda r: store["bad"].append((r.status, r.request.method, r.url.replace(BASE, ""))) if r.status >= 400 else None)
 
 
-MENUS = [{"id": 800 + i, "name": n, "restaurant_name": "데모 한식당", "image_url": f"/shared/img/sample_menus/{img}.jpg", "image_is_example": True}
+REST = {"id": 900, "name": "데모 분식", "is_demo": True}
+MENUS = [{"id": 800 + i, "name": n, "restaurant_name": REST["name"], "restaurant": REST, "image_url": f"/shared/img/sample_menus/{img}.jpg", "image_is_example": True,
+          "price": 6000, "reason": "엄마 아빠가 골라 준 음식이야"}
          for i, (n, img) in enumerate([("단호박죽", "m05"), ("잔치국수", "m11"), ("소불고기", "m09"), ("고등어구이", "m02"), ("전복죽", "m04"), ("들깨미역국", "m01")])]
+GH = {"X-BM-Slot": "guardian"}
+
+
+def gapi(g, method, path, body=None, idem=False):
+    h = dict(GH)
+    if idem:
+        h["Idempotency-Key"] = "t038-" + str(time.time())
+    r = g.request.fetch(BASE + path, method=method, headers=h, data=body)
+    try:
+        return r.status, r.json()
+    except Exception:
+        return r.status, None
+
+
+def cleanup_kids(g, kids):
+    """앞선 실행이 남긴 아이 진행 중 주문·승인 대기를 보호자가 정리한다(실제 API)."""
+    st, pend = gapi(g, "GET", "/api/approvals?status=pending")
+    for a in ((pend or {}).get("approvals") or []):
+        gapi(g, "POST", f"/api/approvals/{a['id']}/reject", {"reason_code": "etc"}, idem=True)
+    for m in kids.values():
+        st, act = gapi(g, "GET", f"/api/orders/active?for_user_id={m['user_id']}")
+        for o in ((act or {}).get("orders") or []):
+            gapi(g, "POST", f"/api/orders/{o['id']}/cancel", {"reason_code": "etc"}, idem=True)
 
 
 def main():
     with sync_playwright() as pw:
         br = pw.chromium.launch()
-        print("== A. 실제 서버 ==")
+        print("== A. 실제 서버 첫 화면 ==")
         for name, pre in (("별", True), ("하늘", False)):
             store = {"console": [], "pageerror": [], "bad": []}
             ctx = login(br, name); page = ctx.new_page(); watch(page, store)
-            page.goto(BASE + "/child/"); page.wait_for_load_state("networkidle"); page.wait_for_timeout(400)
+            page.goto(BASE + "/child/"); page.wait_for_load_state("networkidle"); page.wait_for_timeout(600)
             txt = page.locator("main").inner_text().replace("\n", " ")
             strip = page.locator("#teststrip").inner_text()
-            rec("흐름", f"A {name}({'미취학' if pre else '저학년'}) 첫 화면", any(k in txt for k in ("준비 중", "뭐 먹고 싶어요", "고른 음식", "물어봤어요", "좋대요")), txt[:70])
+            rec("흐름", f"A {name}({'미취학' if pre else '저학년'}) 첫 화면", any(k in txt for k in ("준비 중", "뭐 먹고 싶어요", "고른 음식", "물어보고", "좋아요", "좋대요", "맛이 어땠어요", "쉬는 시간")), txt[:70])
             rec("흐름", f"A {name} 테스트 띠 문구", strip == ("이건 연습이에요. 진짜 음식은 안 와요." if pre else "테스트 주문이에요. 실제 음식은 배달되지 않아요."), strip)
             measure(page, f"A {name} 첫 화면", pre=pre); shot(page, f"real_{'pre' if pre else 'lower'}")
             cons = [c for c in store["console"] if "Failed to load resource" not in c]
             other = [b for b in store["bad"] if not (b[0] == 404 and b[2].startswith("/api/"))]
-            a404 = sorted({b[2].split("?")[0] for b in store["bad"] if b[0] == 404 and b[2].startswith("/api/")})
-            rec("C20 콘솔·응답", f"A {name}", not cons and not store["pageerror"] and not other, f"콘솔 {len(cons)}, 페이지 오류 {len(store['pageerror'])}, 아직 없는 API 404 {a404}, 그 밖 {other}")
+            rec("C20 콘솔·응답", f"A {name}", not cons and not store["pageerror"] and not other, f"콘솔 {len(cons)}, 페이지 오류 {len(store['pageerror'])}, 그 밖 4xx/5xx {other}")
             ctx.close()
         c = br.new_context(); p = c.new_page(); p.goto(BASE + "/child/"); p.wait_for_timeout(1500)
         rec("흐름", "A 로그인 없음 → /?next=/child/", "/?next=" in p.url, p.url.replace(BASE, "")); c.close()
         c = login(br, role="senior"); p = c.new_page(); p.goto(BASE + "/child/"); p.wait_for_timeout(1200)
         rec("흐름", "A 어르신 세션 → 볼 수 없어요", "볼 수 없어요" in p.locator("main").inner_text(), ""); c.close()
 
-        print("== A2. 실제 서버 요청 흐름(아동 요청·승인 API 가 있을 때) ==")
-        g = login(br, role="guardian"); GH = {"X-BM-Slot": "guardian", "Origin": BASE}
-        # 설정: 보호자가 허용 음식을 정한다(실제 API, 계약 13절). 아이 화면은 이 목록만 보여 준다.
-        fam = g.request.get(BASE + "/api/family", headers={"X-BM-Slot": "guardian"}).json()
-        kids = {m["display_name"]: m for m in fam.get("members", []) if m["member_role"] == "child"}
-        for nm, m in kids.items():
-            g.request.put(BASE + f"/api/family/members/{m['id']}/limits/allowed-menus", headers=GH, data={"menus_mode": "allowlist", "menu_ids": [1, 5, 7, 11, 4, 9]})
-        # 앞선 실행에서 남은 승인 대기는 보호자가 거절해 둔다
-        pend = g.request.get(BASE + "/api/approvals?status=pending", headers=GH)
-        for a in (pend.json().get("approvals", []) if pend.ok else []):
-            g.request.post(BASE + f"/api/approvals/{a['id']}/reject", headers={**GH, "Idempotency-Key": "cleanup-" + a["id"]}, data={"reason_code": "etc"})
-        for name, pre in (("별", True), ("하늘", False)):
+        print("== A2. 실제 서버 간편 주문(D30) ==")
+        g = login(br, role="guardian")
+        st, fam = gapi(g, "GET", "/api/family")
+        kids = {m["display_name"]: m for m in (fam or {}).get("members", []) if m["member_role"] == "child"}
+        rec("흐름", "A2 데모 가족 아이 2명(하늘·별)", {"하늘", "별"} <= set(kids), f"아이 {sorted(kids)}")
+        cleanup_kids(g, kids)
+        for name, pre, ask in (("하늘", False, False), ("별", True, True)):
+            m = kids.get(name)
+            if not m:
+                continue
+            st, lim = gapi(g, "GET", f"/api/family/members/{m['id']}/limits")
+            L = (lim or {}).get("limits") or {}
+            key = "require_approval_each_order" if "require_approval_each_order" in L else "always_require_approval"
+            st_put, _ = gapi(g, "PUT", f"/api/family/members/{m['id']}/limits", {key: ask})
+            rec("흐름", f"A2 {name} 보호자 '주문마다 내 허락 받기' {'켬' if ask else '끔'}(PUT limits.{key})", st_put == 200, f"HTTP {st_put}, 허용 메뉴 {len(L.get('allowed_menu_ids') or [])}개")
             store = {"console": [], "pageerror": [], "bad": []}
             ctx = login(br, name); page = ctx.new_page(); watch(page, store)
-            page.goto(BASE + "/child/#pick"); page.wait_for_load_state("networkidle"); page.wait_for_timeout(400)
+            page.goto(BASE + "/child/#pick"); page.wait_for_load_state("networkidle"); page.wait_for_timeout(500)
             n = page.locator(".bm-pick-card").count()
             if not n:
-                rec("흐름", f"A2 {name} 허용 음식 카드", False, page.locator("main").inner_text()[:60].replace("\n", " ")); ctx.close(); continue
-            rec("흐름", f"A2 {name} 허용 음식 카드", n == (4 if pre else 6), f"{n}장(허용 6개, 한 쪽 {4 if pre else 6}개)")
+                rec("흐름", f"A2 {name} 추천 카드", False, page.locator("main").inner_text()[:60].replace("\n", " ")); ctx.close(); continue
+            rec("흐름", f"A2 {name} 추천 카드(허용 메뉴만)", 1 <= n <= (4 if pre else 6), f"{n}장")
             measure(page, f"A2 {name} 고르기(실제)", pre=pre, pick_screen=True); shot(page, f"pick_real_{'pre' if pre else 'lower'}")
-            page.locator(".bm-pick-card").first.click(); page.get_by_role("button", name="먹고 싶어요").click()
-            page.wait_for_url(re.compile(r"#(req|end)/"), timeout=10000); page.wait_for_timeout(500)
+            page.locator(".bm-pick-card").first.click()
+            page.wait_for_url(re.compile(r"#(confirm|end)"), timeout=8000); page.wait_for_timeout(500)
             txt = page.locator("main").inner_text().replace("\n", " ")
-            rec("흐름", f"A2 {name} 먹고 싶어요 → 기다림", "#req/" in page.url and "물어봤어요" in txt, page.url.split("#")[-1] + " / " + txt[:50])
-            measure(page, f"A2 {name} 기다림(실제)", pre=pre)
-            rid = page.url.split("/")[-1]
-            if pre and "#req/" in page.url:
-                aps = g.request.get(BASE + "/api/approvals?status=pending", headers=GH)
-                mine = [a for a in (aps.json().get("approvals", []) if aps.ok else []) if a.get("requester", {}).get("display_name") == name]
+            want_btn = "물어볼래요" if ask else "이거 먹을래요"
+            rec("흐름", f"A2 {name} 누르기 → 확인 화면(cart/quick)", "#confirm" in page.url and want_btn in txt, page.url.split("#")[-1] + " / " + txt[:60])
+            if "#confirm" not in page.url:
+                ctx.close(); continue
+            measure(page, f"A2 {name} 확인(실제)", pre=pre); shot(page, f"confirm_real_{'pre' if pre else 'lower'}")
+            page.get_by_role("button", name=want_btn).click()
+            page.wait_for_url(re.compile(r"#(order|end)/"), timeout=10000); page.wait_for_timeout(800)
+            txt = page.locator("main").inner_text().replace("\n", " ")
+            oid = page.url.split("/")[-1] if "#order/" in page.url else None
+            o = (gapi(g, "GET", f"/api/orders/{oid}")[1] or {}).get("order", {}) if oid else {}
+            if ask:
+                rec("흐름", f"A2 {name} 주문 → 물어보고 있어요(awaiting_approval)", o.get("status") == "awaiting_approval" and "물어보고 있어요" in txt, f"서버 {o.get('status')} / {txt[:50]}")
+                measure(page, f"A2 {name} 물어보고 있어요(실제)", pre=pre); shot(page, "asking_real_pre")
+                st, aps = gapi(g, "GET", "/api/approvals?status=pending")
+                mine = [a for a in ((aps or {}).get("approvals") or []) if a.get("order_id") == oid]
                 if mine:
-                    t0 = time.time(); ar = g.request.post(BASE + f"/api/approvals/{mine[0]['id']}/approve", headers={**GH, "Idempotency-Key": "t031-" + mine[0]["id"]})
+                    t0 = time.time(); ar = gapi(g, "POST", f"/api/approvals/{mine[0]['id']}/approve", None, idem=True)
                     try:
                         page.wait_for_selector("h1:has-text('좋대요')", timeout=12000); dt = time.time() - t0
-                        rec("흐름", f"A2 {name} 보호자 승인 → 좋대요(폴링)", dt <= 10, f"{dt:.1f}초 (승인 응답 {ar.status})")
+                        rec("흐름", f"A2 {name} 보호자 승인 → 좋대요(폴링)", dt <= 10, f"{dt:.1f}초 (승인 응답 {ar[0]})")
                         measure(page, f"A2 {name} 좋대요(실제)", pre=pre); shot(page, "approved_real_pre")
                     except Exception:
-                        rec("흐름", f"A2 {name} 보호자 승인 → 좋대요(폴링)", False, f"12초 안에 안 바뀜(승인 응답 {ar.status}) " + page.locator("main").inner_text()[:50].replace("\n", " "))
-                    g.request.post(BASE + f"/api/orders/{mine[0]['order_id']}/cancel", headers={**GH, "Idempotency-Key": "cleanup-o-" + mine[0]["order_id"]}, data={"reason_code": "etc"})
+                        rec("흐름", f"A2 {name} 보호자 승인 → 좋대요(폴링)", False, f"12초 안에 안 바뀜(승인 응답 {ar[0]} {json.dumps(ar[1], ensure_ascii=False)[:80]}) " + page.locator("main").inner_text()[:50].replace("\n", " "))
                 else:
-                    rec("흐름", f"A2 {name} 보호자 승인 요청 찾기", False, f"approvals {aps.status}")
-            elif "#req/" in page.url:
-                page.get_by_role("button", name="그만할래요").click(); page.get_by_role("button", name="네, 그만할래요").click()
-                page.wait_for_selector("h1:has-text('그만했어요')", timeout=8000)
-                st = ctx.request.get(BASE + f"/api/child/requests/{rid}", headers={"X-BM-Slot": "child"}).json().get("request", {}).get("status")
-                rec("흐름", f"A2 {name} 그만할래요 → 서버 요청 취소", st == "canceled", f"서버 status={st}")
+                    rec("흐름", f"A2 {name} 보호자 승인 요청 찾기", False, f"approvals HTTP {st}")
+            else:
+                ok = o.get("status") in ("paid", "accepted", "cooking", "ready", "delivering", "delivered") and ("좋아요" in txt or "준비" in txt)
+                rec("흐름", f"A2 {name} 한도 안 → 승인 없이 바로 주문(결제됨)", ok, f"서버 {o.get('status')} / {txt[:50]}")
+                measure(page, f"A2 {name} 주문 상태(실제)", pre=pre); shot(page, "ordered_real_lower")
+                if page.get_by_role("button", name="안 먹을래요").count():
+                    page.get_by_role("button", name="안 먹을래요").click(); page.wait_for_selector("#sheet-host:not([hidden])")
+                    page.get_by_role("button", name="네, 그만할래요").click(); page.wait_for_selector("h1:has-text('그만했어요')", timeout=8000)
+                    st2 = (gapi(g, "GET", f"/api/orders/{oid}")[1] or {}).get("order", {}).get("status")
+                    rec("흐름", f"A2 {name} 안 먹을래요 → 서버 주문 취소", st2 == "canceled", f"서버 status={st2}")
+                else:
+                    rec("흐름", f"A2 {name} 안 먹을래요(접수 전 취소)", True, f"취소 버튼 없음 — 서버 cancel_mode={o.get('cancel_mode')}(가게가 이미 받음)")
             cons = [c for c in store["console"] if "Failed to load resource" not in c]
             rec("C20 콘솔·응답", f"A2 {name}", not cons and not store["pageerror"] and not store["bad"], f"콘솔 {cons[:2]}, 4xx/5xx {store['bad']}")
             ctx.close()
+            gapi(g, "PUT", f"/api/family/members/{m['id']}/limits", {key: False})
+        cleanup_kids(g, kids)
         g.close()
 
         print("== B. 계약 모양 모의 응답(page.route) ==")
         for name, pre in (("별", True), ("하늘", False)):
             store = {"console": [], "pageerror": [], "bad": []}
             ctx = login(br, name); page = ctx.new_page(); watch(page, store)
-            S = {"menus": {"menus": MENUS, "orderable_now": True, "is_test": True}, "req_status": "requested", "posts": [], "cancels": 0, "post_error": None}
+            S = {"reco": {"cards": MENUS[:3], "more": MENUS[3:], "log_id": 1, "disclaimer": ""}, "menus": {"menus": MENUS, "orderable_now": True, "is_test": True},
+                 "quick_error": None, "ask": True, "status": "awaiting_approval", "posts": [], "cancels": 0, "reviews": [], "pending": [], "event": None, "ev_sent": False}
 
-            def creq(st):
-                return {"id": 51, "status": st, "items": [{"menu_id": MENUS[0]["id"], "name": MENUS[0]["name"], "image_url": MENUS[0]["image_url"]}],
-                        "order_status_label": "가게에서 만들고 있어요" if st == "ordered" else None, "timeline_step": 1 if st == "ordered" else None,
-                        "message_key": st, "is_test": True, "created_at": "2026-12-05T03:00:00.000Z"}
+            def order(st):
+                step = {"paid": 0, "cooking": 1, "delivering": 2, "delivered": 3}.get(st)
+                return {"id": "ord_c1", "status": st, "status_label": {"paid": "가게에 주문을 보냈어요", "delivered": "음식이 도착했어요"}.get(st, st), "timeline_step": step,
+                        "is_active": st not in ("delivered", "canceled", "approval_rejected", "approval_expired"), "is_test": True, "fulfillment": "delivery",
+                        "restaurant": REST, "items": [{"menu_id": MENUS[0]["id"], "name": MENUS[0]["name"], "quantity": 1}], "cancel_mode": "direct" if st in ("awaiting_approval", "paid") else "none",
+                        "history": [{"status": "awaiting_approval"}] if S["ask"] else [], "review_id": None, "created_at": "2026-12-05T03:00:00.000Z"}
 
             def h(route):
                 req = route.request; u = req.url.replace(BASE, ""); m = req.method
                 J = lambda d, s=200: route.fulfill(status=s, content_type="application/json", body=json.dumps(d, ensure_ascii=False))
+                if u.startswith("/api/events"):
+                    if "after=" in u and S["event"] and not S["ev_sent"]:
+                        S["ev_sent"] = True; return J({"events": [S["event"]], "last_id": 999, "has_more": False})
+                    return J({"events": [], "last_id": 998, "has_more": False, "poll_interval_ms": 3000})
+                if u.startswith("/api/recommendations"): return J(S["reco"])
                 if u.startswith("/api/child/menus"): return J(S["menus"])
-                if u == "/api/child/requests" and m == "POST":
+                if u.startswith("/api/child/requests"): return J({"requests": []})
+                if u.startswith("/api/reviews/pending"): return J({"orders": S["pending"]})
+                if u == "/api/cart/quick":
+                    if S["quick_error"]: return J({"error": S["quick_error"]}, 409)
+                    mid = json.loads(req.post_data)["menu_id"]; mn = next(x for x in MENUS if x["id"] == mid)
+                    return J({"cart": {"items": [{"menu_id": mid, "name": mn["name"], "quantity": 1, "line_amount": 6000}], "restaurant": REST, "amounts": {"total_amount": 8000},
+                                       "checks": {"can_order": True, "problems": []}, "limit": {"allowed": True, "requires_approval": S["ask"], "approval_reasons": ["child_always"] if S["ask"] else []}, "is_test": True}})
+                if u == "/api/orders" and m == "POST":
                     S["posts"].append({"key": req.headers.get("idempotency-key"), "body": json.loads(req.post_data)})
-                    if S["post_error"]: return J({"error": S["post_error"]}, 409)
-                    S["req_status"] = "requested"; return J({"request": creq("requested")}, 201)
-                if u.startswith("/api/child/requests?"): return J({"requests": []})
-                if u == "/api/child/requests/51/cancel": S["cancels"] += 1; S["req_status"] = "canceled"; return J({"request": creq("canceled")})
-                if u == "/api/child/requests/51": return J({"request": creq(S["req_status"])})
+                    return J({"order": order(S["status"]), "next": {"action": "wait_approval" if S["ask"] else "none"}}, 201)
+                if u.startswith("/api/orders/active"): return J({"orders": []})
+                if u == "/api/orders/ord_c1/cancel": S["cancels"] += 1; S["status"] = "canceled"; return J({"order": order("canceled"), "result": "canceled"})
+                if u == "/api/orders/ord_c1/review":
+                    S["reviews"].append(json.loads(req.post_data)); return J({"review": {"id": 1, "rating": S["reviews"][-1]["rating"]}}, 201)
+                if u.startswith("/api/orders/ord_c1"): return J({"order": order(S["status"])})
                 return route.continue_()
-            page.route(re.compile(r".*/api/child/.*"), h)
+            page.route(re.compile(r".*/api/(events|recommendations|child|reviews|cart|orders).*"), h)
             tag = "pre" if pre else "lower"
             page.goto(BASE + "/child/#pick"); page.wait_for_selector(".bm-pick-card")
             measure(page, f"B {name} 고르기", pre=pre, pick_screen=True); shot(page, f"pick_{tag}")
+            why = page.locator(".ch-why").count()
+            rec("흐름", f"B {name} 카드 이유 문구({'미취학은 그림만' if pre else '저학년은 아이 말투 이유'})", why == (0 if pre else 6), f"이유 줄 {why}")
             if pre:
                 page.get_by_role("button", name="다음").click(); page.wait_for_timeout(300)
                 rec("흐름", "B 별 다음 쪽(4개씩)", page.locator(".bm-pick-card").count() == 2, f"둘째 쪽 카드 {page.locator('.bm-pick-card').count()}개")
                 page.get_by_role("button", name="이전").click(); page.wait_for_timeout(300)
-            page.locator(".bm-pick-card").first.click(); page.wait_for_selector("text=먹고 싶어요")
-            measure(page, f"B {name} 확인", pre=pre); shot(page, f"confirm_{tag}")
-            page.get_by_role("button", name="먹고 싶어요").click(); page.wait_for_selector(".bm-state__title")
+            # 확인 → 물어볼래요 → 물어보고 있어요
+            page.locator(".bm-pick-card").first.click(); page.wait_for_selector("text=물어볼래요")
+            measure(page, f"B {name} 확인(허락 필요)", pre=pre); shot(page, f"confirm_{tag}")
+            page.get_by_role("button", name="물어볼래요").click(); page.wait_for_selector("h1:has-text('물어보고 있어요')")
             p0 = S["posts"][-1] if S["posts"] else {}
-            rec("흐름", f"B {name} 먹고 싶어요 → 요청 1건(메뉴 id 만, 멱등키)", len(S["posts"]) == 1 and list(p0.get("body", {}).keys()) == ["menu_id"] and bool(p0.get("key")), f"{p0}")
-            want = "별" if pre else "하늘"
-            sent_txt = page.locator(".bm-state__title").inner_text()
-            rec("흐름", f"B {name} 보냈어요 문구", sent_txt == ("엄마한테 물어봤어요. 기다려요." if pre else "보호자님께 물어봤어요. 대답을 기다려요."), sent_txt)
-            measure(page, f"B {name} 기다림", pre=pre); shot(page, f"wait_{tag}")
-            for st, expect in (("ordered", "좋대요!" if pre else "보호자님이 좋다고 했어요."), ("rejected", "오늘은 안 먹기로 했어요" if pre else "이번에는 주문하지 않기로 했어요"), ("expired", "대답이 없었어요" if pre else "시간이 지나서")):
-                S["req_status"] = st; page.goto(BASE + f"/child/?r={st}#req/51"); page.wait_for_selector(".bm-state__title")
-                t = page.locator("main").inner_text()
-                rec("흐름", f"B {name} {st} 화면", expect in t, t.replace("\n", " ")[:50])
-                measure(page, f"B {name} {st}", pre=pre); shot(page, f"{st}_{tag}")
-            # 그만할래요(요청 취소)
-            S["req_status"] = "requested"; page.goto(BASE + "/child/?r=cancel#req/51"); page.wait_for_selector("text=그만할래요")
+            rec("흐름", f"B {name} 주문 1건(confirm, 멱등키)", len(S["posts"]) == 1 and p0.get("body") == {"confirm": True} and bool(p0.get("key")), f"{p0}")
+            t = page.locator(".bm-state__title").inner_text()
+            rec("흐름", f"B {name} 물어보고 있어요 문구", "물어보고 있어요" in t, t)
+            measure(page, f"B {name} 물어보고 있어요", pre=pre); shot(page, f"asking_{tag}")
+            # 그만할래요 → 주문 취소
             page.get_by_role("button", name="그만할래요").click(); page.wait_for_selector("#sheet-host:not([hidden])")
             measure(page, f"B {name} 그만할까요 시트", pre=pre, expect_watch=False)
-            page.get_by_role("button", name="네, 그만할래요").click(); page.wait_for_selector("text=그만했어요")
-            rec("흐름", f"B {name} 그만할래요 → 취소 API 1건", S["cancels"] == 1, f"{S['cancels']}건")
+            page.get_by_role("button", name="네, 그만할래요").click(); page.wait_for_selector("h1:has-text('그만했어요')")
+            rec("흐름", f"B {name} 그만할래요 → 주문 취소 API 1건", S["cancels"] == 1, f"{S['cancels']}건")
+            # 한도 안 바로 주문
+            S["ask"] = False; S["status"] = "paid"
+            page.goto(BASE + "/child/?r=direct#pick"); page.wait_for_selector(".bm-pick-card")
+            page.locator(".bm-pick-card").nth(1).click(); page.wait_for_selector("text=이거 먹을래요")
+            txt = page.locator("main").inner_text()
+            rec("흐름", f"B {name} 확인: 쉬운 말(내 줘요)·금액 없음", "내 줘요" in txt and not PRICE.search(txt), txt.replace("\n", " ")[:70])
+            page.get_by_role("button", name="이거 먹을래요").click(); page.wait_for_selector("h1:has-text('좋아요')")
+            measure(page, f"B {name} 바로 주문(좋아요)", pre=pre); shot(page, f"ordered_{tag}")
+            for st, expect in (("approval_rejected", "안 먹기로 했어요" if pre else "먹지 않기로 했어요"), ("approval_expired", "대답이 없었어요" if pre else "시간이 지나서")):
+                S["status"] = st; page.goto(BASE + f"/child/?r={st}#order/ord_c1"); page.wait_for_selector(".bm-state__title")
+                t = page.locator("main").inner_text()
+                rec("흐름", f"B {name} {st} 화면", expect in t, t.replace("\n", " ")[:50])
+                measure(page, f"B {name} {st}", pre=pre)
+            # 도착 → 맛이 어땠어요 → 얼굴 별점 0
+            S["status"] = "delivered"
+            page.goto(BASE + "/child/?r=dlv#order/ord_c1"); page.wait_for_selector("text=맛이 어땠어요?")
+            measure(page, f"B {name} 도착", pre=pre)
+            page.get_by_role("button", name="맛이 어땠어요?").click(); page.wait_for_selector(".ch-face-btn")
+            n_face = page.locator(".ch-face-btn").count()
+            rec("흐름", f"B {name} 별점: 얼굴 그림 0~5(6개)·입력칸 없음", n_face == 6 and page.locator("textarea, input").count() == 0, f"얼굴 {n_face}개")
+            measure(page, f"B {name} 별점(얼굴)", pre=pre); shot(page, f"rate_{tag}")
+            page.get_by_role("button", name="별로였어요", exact=True).click(); page.wait_for_selector("h1:has-text('고마워요')")
+            r0 = S["reviews"][-1] if S["reviews"] else {}
+            rec("흐름", f"B {name} 0점 저장(POST review, 글 없음)", r0 == {"rating": 0}, f"{r0}")
+            measure(page, f"B {name} 고마워요", pre=pre)
+            # review.prompt 이벤트 → 별점 화면
+            S["event"] = {"id": 999, "type": "review.prompt", "payload": {"order_id": "ord_c1", "menu_names": [MENUS[0]["name"]], "restaurant": REST, "can_write_body": False, "rating_range": [0, 5]}}
+            page.goto(BASE + "/child/?r=ev#pick"); page.wait_for_selector(".bm-pick-card")
+            try:
+                page.wait_for_url(re.compile(r"#rate/ord_c1"), timeout=9000); okev = True
+            except Exception:
+                okev = False
+            rec("흐름", f"B {name} review.prompt 이벤트 → 별점 화면", okev, page.url.split("#")[-1])
+            if okev:
+                page.wait_for_selector(".ch-face-btn"); page.get_by_role("button", name="나중에 할래요").click(); page.wait_for_selector(".bm-pick-card")
+                rec("흐름", f"B {name} 나중에 할래요 → 고르기로", "#pick" in page.url, "")
+            S["event"] = None
             # 409 한도 → 아동 문구
-            S["post_error"] = {"code": "limit_daily_exceeded", "message": "오늘은 여기까지예요.", "message_key": "limit"}
-            page.goto(BASE + "/child/?r=409#confirm/" + str(MENUS[1]["id"])); page.wait_for_selector("text=먹고 싶어요")
-            page.get_by_role("button", name="먹고 싶어요").click(); page.wait_for_selector(".bm-state__title")
+            S["quick_error"] = {"code": "limit_daily_exceeded", "message": "오늘은 여기까지예요."}
+            page.goto(BASE + "/child/?r=409#pick"); page.wait_for_selector(".bm-pick-card")
+            page.locator(".bm-pick-card").first.click(); page.wait_for_selector(".bm-state__title")
             t = page.locator(".bm-state__title").inner_text()
             rec("흐름", f"B {name} 한도 초과(409 limit) 문구", t.startswith("오늘"), t)
             measure(page, f"B {name} 한도 초과", pre=pre, expect_watch=False)
+            S["quick_error"] = None
             # 쉬는 시간·빈 목록
-            S["menus"] = {"menus": [], "orderable_now": False, "message_key": "closed_time", "is_test": True}
+            S["menus"] = {"menus": [], "orderable_now": False, "message_key": "closed_time", "is_test": True}; S["reco"] = {"cards": [], "more": [], "zero_result_reason": "outside_allowed_hours"}
             page.goto(BASE + "/child/?r=rest#pick"); page.wait_for_selector(".bm-state__title")
             t = page.locator(".bm-state__title").inner_text()
-            rec("흐름", f"B {name} 쉬는 시간", "쉬는 시간" in t or "할 수 없는 시간" in t, t)
+            rec("흐름", f"B {name} 쉬는 시간", "쉬는 시간" in t or "수 없는 시간" in t, t)
             measure(page, f"B {name} 쉬는 시간", pre=pre); shot(page, f"rest_{tag}")
-            S["menus"] = {"menus": [], "orderable_now": True, "empty_message": None, "is_test": True}
+            S["menus"] = {"menus": [], "orderable_now": True, "is_test": True}; S["reco"] = {"cards": [], "more": []}
             page.goto(BASE + "/child/?r=empty#pick"); page.wait_for_selector(".bm-state__title")
             rec("흐름", f"B {name} 허용 음식 없음", "아직 고른 음식이 없어요" in page.locator(".bm-state__title").inner_text(), "")
             cons = [c for c in store["console"] if "Failed to load resource" not in c]
             other = [b for b in store["bad"] if not (b[0] == 404 and b[2].startswith("/api/")) and b[0] != 409]
-            rec("C20 콘솔·응답", f"B {name}", not cons and not store["pageerror"] and not other, f"콘솔 {cons[:2]}, 페이지 오류 {store['pageerror'][:2]}, 4xx/5xx(의도한 409·아직 없는 API 404 제외) {other}")
+            rec("C20 콘솔·응답", f"B {name}", not cons and not store["pageerror"] and not other, f"콘솔 {cons[:2]}, 페이지 오류 {store['pageerror'][:2]}, 4xx/5xx(의도한 409 제외) {other}")
             ctx.close()
         br.close()
 

@@ -11,6 +11,7 @@ from ..services import cart
 
 router = APIRouter(prefix="/api/cart", tags=["cart"])
 ROLES = ("general", "senior", "guardian")
+QUICK_ROLES = ROLES + ("child",)       # D30: 아이는 보기·한 번 누르기만(담기·바꾸기는 없음)
 
 
 class QuickIn(BaseModel):
@@ -46,12 +47,12 @@ class ItemPatchIn(BaseModel):
 
 
 @router.get("")
-def get_cart(for_user_id: int | None = None, conn=Depends(deps.get_db), actor: Actor = Depends(deps.require_roles(*ROLES))):
+def get_cart(for_user_id: int | None = None, conn=Depends(deps.get_db), actor: Actor = Depends(deps.require_roles(*QUICK_ROLES))):
     return {"cart": cart.view(conn, actor, for_user_id)}
 
 
 @router.post("/quick")
-def quick(body: QuickIn, conn=Depends(deps.get_db), actor: Actor = Depends(deps.require_roles(*ROLES))):
+def quick(body: QuickIn, conn=Depends(deps.get_db), actor: Actor = Depends(deps.require_roles(*QUICK_ROLES))):
     return {"cart": cart.quick(conn, actor, for_user_id=body.for_user_id, menu_id=body.menu_id, quantity=body.quantity)}
 
 

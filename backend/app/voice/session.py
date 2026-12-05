@@ -8,6 +8,10 @@
 3. 범위 차단: 등록되지 않은 툴·역할에 없는 툴·짝 툴은 실행하지 않는다.
 
 LLM 은 확인 번호를 보지 못하고, 짝 툴을 부를 수 없다 → **사용자의 '네' 없이 주문·취소·승인·설정 변경이 나갈 길이 없다.**
+
+별점 묻기(D32, T037): `review.prompt` 이벤트를 받은 화면이 음성 세션에 알리면 `ask_review` 가 먼저 묻는다
+("방금 드신 ○○ 어떠셨어요? 별 0개에서 5개 중에 몇 개 주실래요?"). 다음 말에서 숫자를 규칙으로 알아들으면(stars.py, LLM 없음)
+확인 질문 없이 `rate_order` 로 저장한다(돈이 오가지 않음). "나중에"면 묻지 않고, 두 번 못 알아들으면 평소 대화로 넘긴다.
 """
 from __future__ import annotations
 
@@ -19,6 +23,7 @@ from anyio import to_thread
 
 from .confirm import classify_yes_no, is_bare_no
 from .llm import Planner, system_prompt
+from .stars import is_later, parse_stars
 from .tools import ERROR_SAY, Toolbox
 
 log = logging.getLogger("bapmajung.voice")
@@ -27,6 +32,8 @@ Emit = Callable[[dict], Awaitable[None]]
 FALLBACK = "죄송해요, 잘 모르겠어요. 화면을 눌러 주세요"
 CANCELED = "알겠어요. 하지 않을게요"
 ASK_AGAIN = "'네' 또는 '아니요'로 말씀해 주세요. "
+STARS_AGAIN = "별 0개에서 5개 중에 숫자로 말씀해 주세요. 예를 들어 '별 네 개'처럼요"
+STARS_LATER = "알겠어요. 나중에 화면에서 별점을 주셔도 돼요"
 MAX_HISTORY = 30
 
 
@@ -39,12 +46,20 @@ class Pending:
 
 
 @dataclass
+class RatingAsk:
+    order_id: str
+    question: str
+    asked_again: bool = False
+
+
+@dataclass
 class VoiceSession:
     toolbox: Toolbox
     planner: Planner
     max_steps: int = 6
     history: list = field(default_factory=list)
     pending: Pending | None = None
+    rating_ask: RatingAsk | None = None
 
     async def say(self, emit: Emit, text: str, **extra) -> None:
         msg = {"type": "say", "text": text}
@@ -57,6 +72,9 @@ class VoiceSession:
         try:
             if self.pending:
                 if await self._answer(text, emit):
+                    return
+            elif self.rating_ask:
+                if await self._answer_rating(text, emit):
                     return
             if not text:
                 await emit({"type": "done"})
@@ -97,6 +115,52 @@ class VoiceSession:
         await self.say(emit, CANCELED)
         await emit({"type": "done"})
         return True
+
+    async def ask_review(self, emit: Emit, prompt: dict | None = None) -> bool:
+        """별점을 먼저 묻는다. prompt = review.prompt 이벤트 payload({order_id, question, ...}). 없으면 서버의 '아직 평가 안 한 주문' 중
+        가장 최근 것. 확인 질문을 기다리는 중이면 끼어들지 않는다. 물었으면 True."""
+        if self.pending is not None:
+            return False
+        p = prompt or {}
+        if not p.get("order_id"):
+            pend = await self.toolbox.pending_reviews()
+            if not pend:
+                return False
+            p = pend[0]
+        from ..services.reviews import prompt_text
+        q = p.get("question") or prompt_text((p.get("restaurant") or {}).get("name"), p.get("menu_names") or [])
+        self.rating_ask = RatingAsk(p["order_id"], q)
+        await self.say(emit, q, expects="stars")
+        await emit({"type": "listen"})
+        return True
+
+    async def _answer_rating(self, text: str, emit: Emit) -> bool:
+        """별점 질문의 대답. 처리했으면 True(두 번 못 알아들으면 False — 이어서 Planner 로)."""
+        ask = self.rating_ask
+        stars = parse_stars(text)
+        if stars is not None:
+            self.rating_ask = None
+            self.history.append({"role": "user", "text": text})
+            args = {"order_id": ask.order_id, "stars": stars}
+            res = await self.toolbox.call("rate_order", args)
+            self.history.append({"role": "tool", "name": "rate_order", "args": args, "result": _for_llm(res)})
+            await self.say(emit, res["say"] if res.get("ok") else res["error"]["message"])
+            await emit({"type": "done"})
+            return True
+        if is_later(text) or not text:
+            self.rating_ask = None
+            self.history.append({"role": "user", "text": text})
+            await self.say(emit, STARS_LATER)
+            await emit({"type": "done"})
+            return True
+        if not ask.asked_again:
+            ask.asked_again = True
+            self.history.append({"role": "user", "text": text})
+            await self.say(emit, STARS_AGAIN, expects="stars")
+            await emit({"type": "listen"})
+            return True
+        self.rating_ask = None
+        return False
 
     async def _plan(self, emit: Emit) -> None:
         tools = self.toolbox.schemas()

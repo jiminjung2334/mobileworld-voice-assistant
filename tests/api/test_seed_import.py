@@ -55,7 +55,7 @@ def test_demo_seed_contents(demo_app):
     assert conn.execute("SELECT count(*) FROM reviews").fetchone()[0] == 0                       # 가짜 리뷰를 만들지 않는다
     assert [tuple(r) for r in conn.execute("SELECT sigungu, dong FROM service_areas ORDER BY id")] == [("성북구", "안암동"), ("성북구", "종암동"), ("동대문구", "제기동")]
     addr = conn.execute("SELECT * FROM addresses WHERE is_demo = 1").fetchall()
-    assert len(addr) == 5 and all(a["dong"] == "안암동" and a["service_area_id"] and "데모 주소" in a["detail"] for a in addr)
+    assert len(addr) == 6 and all(a["dong"] == "안암동" and a["service_area_id"] and "데모 주소" in a["detail"] for a in addr)
     # T033: 데모 메뉴 12개에 예시 사진(파일이 실제로 있음), 로그인 계정에 약관·개인정보 동의 기록(S-07)
     assert [(m["image_path"], m["image_is_example"]) for m in menus] == [(f"/shared/img/sample_menus/{m['code']}.jpg", 1) for m in menus]
     assert all((ROOT / "web" / m["image_path"].lstrip("/")).exists() for m in menus)
@@ -104,7 +104,8 @@ def test_demo_accounts_can_log_in(demo_app):
     assert (b["user"]["role"], b["user"]["is_demo"]) == ("guardian", True)
     members = c.ok("GET", "/api/family")["members"]
     assert [(m["member_role"], m["child_age_band"], m["status"]) for m in members] == \
-        [("senior", None, "active"), ("child", "lower_elementary", "active"), ("child", "preschool", "active")]
+        [("senior", None, "active"), ("senior", None, "active"), ("child", "lower_elementary", "active"),
+         ("child", "preschool", "active")]                                    # D31(T036): 어르신 2명(김순자·박영호) + 아이 2명
     for login in ("demouser", "demostore"):
         assert Client(app).post("/api/auth/login", json={"login_id": login, "password": "demo1234"}).status_code == 200
     # 데모로 둘러보기: 비밀번호가 없는 어르신·아이 데모 계정도 들어갈 수 있다(데모 계정만, 운영자 제외)

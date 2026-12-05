@@ -29,6 +29,7 @@ WEIGHTS = {
     "recent_like": 3, "recent_dislike": -6,                  # 최근·일시 선호(장기 선호보다 우선)
     "restaurant_pref": 1,
     "time_pattern": 1, "price_over_max": -2, "price_under_min": -1,
+    "guardian_order": 1,                                     # D30: 아이 허용 목록에서 보호자가 정한 순서(0~1)
 }
 # 확인 상태별 반영 비율: 확정 1.0, 행동·대화 추정(미확정) 0.5, 확인 대기 0(효력 없음)
 STATUS_FACTOR = {"confirmed": 1.0, "self_corrected": 1.0, "unconfirmed": 0.5}
@@ -271,13 +272,14 @@ def run_pipeline(conn, subject_user_id: int, *, placed_by_user_id: int, restaura
 
     # ③ 알레르기·필수 제한·건강 조건 — 절대 완화하지 않는다
     cons = P.constraints(conn, subject_user_id)
+    strict_allergy = _role(conn, subject_user_id) == "child"
     conds = _conditions(conn, cons["health_conditions"])
     legacy_rules = {"conditions": conds}
     s3, reasons = [], {}
     for m in s2:
         ac = safety.allergy_check(m["allergens"], cons["allergies"])
         m["_allergy"] = ac
-        if cons["allergies"] and ac["result"] != "not_listed":
+        if (cons["allergies"] or strict_allergy) and ac["result"] != "not_listed":     # 아이는 알레르기 정보 없는 메뉴도 뺀다(장바구니와 같다)
             drop(m, "allergy_blocked" if ac["result"] == "blocked" else "allergy_unknown", reasons, 3)
             continue
         if not all(t in m["tags"] for t in cons["required_tags"]):
@@ -311,9 +313,7 @@ def run_pipeline(conn, subject_user_id: int, *, placed_by_user_id: int, restaura
     # ④ 보호자 한도·주문 조건
     s4, reasons = [], {}
     lim = _limits_module()
-    allowed = None
-    if lim is not None:
-        allowed = lim.allowed_menu_ids(conn, subject_user_id, restaurant_id)
+    allowed = _allowed_for(conn, subject_user_id, restaurant_id, lim)
     for m in s3:
         if m["price"] is None:
             drop(m, "price_unknown", reasons, 4)
@@ -369,6 +369,7 @@ def run_pipeline(conn, subject_user_id: int, *, placed_by_user_id: int, restaura
             f.append(("recent_same_category", WEIGHTS["recent_same_category"], m["food_category"], None))
         m["_factors"] = f
     stage(5, len(s4), s4, {}, recent_orders=len(recent), preference_items=sum(len(v) for v in prefs.values()))
+    _add_child_order(conn, s4, subject_user_id)         # D30(T036): 아이는 보호자가 정한 순서도 점수에 — 작은 함수로 분리
 
     # ⑥ 시간대·가격
     slot = P.time_slot(now_kst.hour)
@@ -383,6 +384,7 @@ def run_pipeline(conn, subject_user_id: int, *, placed_by_user_id: int, restaura
             if key == "min" and isinstance(v, int) and m["price"] < v:
                 m["_factors"].append(("price_under_min", WEIGHTS["price_under_min"] * k, v, iid))
     stage(6, len(s4), s4, {}, time_slot=slot)
+    _add_popularity(conn, s4, subject_user_id)          # D32(T037): 다른 사용자 별점 — 작은 함수로 분리
 
     # ⑦ 순위
     for m in s4:
@@ -401,9 +403,67 @@ def run_pipeline(conn, subject_user_id: int, *, placed_by_user_id: int, restaura
     return {"ranked": ranked, "stages": stages, "excluded": excluded, "conditions": conds, "constraints": cons, "zero": zero}
 
 
+def _add_popularity(conn, menus: list, subject_user_id: int) -> None:
+    """D32(T037, backend-engineer): 메뉴별 별점(본인 리뷰 제외, 표본 보정 평균)을 점수 요소 'popularity' 로 더한다.
+    값 = (보정 평균 − 전체 평균) × 가중치(설정 review_popularity_weight). 리뷰가 없는 메뉴는 요소가 없다(0).
+    요소 값(dict)에 평균·표본 수·가중치·카드 이유를 남긴다(recommendation_logs.candidates_json)."""
+    from . import reviews
+    pop = reviews.menu_popularity(conn, [m["id"] for m in menus], exclude_user_id=subject_user_id)
+    if not pop:
+        return
+    w = float(reviews.setting(conn, "review_popularity_weight"))
+    for m in menus:
+        p = pop.get(m["id"])
+        if not p or not w:
+            continue
+        val = round((p["adjusted"] - p["global_mean"]) * w, 3)
+        if val:
+            m["_factors"].append(("popularity", val, {**p, "weight": w, "reason": reviews.popularity_reason(p, conn)}, None))
+
+
+# ---------------------------------------------------------------- 역할별(D30·D31, T036)
+def _role(conn, user_id: int) -> str | None:
+    r = conn.execute("SELECT role FROM users WHERE id = ?", (user_id,)).fetchone()
+    return r["role"] if r else None
+
+
+def _allowed_for(conn, subject_user_id: int, restaurant_id: int | None, lim):
+    """④단계 허용 메뉴. 어르신·일반은 limits.allowed_menu_ids(허용 목록 또는 빼는 메뉴), 아이는 보호자가 고른 메뉴만(고른 게 없으면 빈 집합)."""
+    if _role(conn, subject_user_id) == "child":
+        from . import cart
+        a = cart.member_allowed_menu_ids(conn, subject_user_id, "child", restaurant_id)
+        return set() if a == "unavailable" else a
+    return lim.allowed_menu_ids(conn, subject_user_id, restaurant_id) if lim is not None else None
+
+
+def _add_child_order(conn, menus: list, subject_user_id: int) -> None:
+    """아이: 보호자가 허용 목록에 넣은 순서를 작은 점수(guardian_order, 0~1)로 더한다. 아이 선호(category_pref·tag_pref 는 ⑤에서 이미 반영)가
+    같으면 보호자가 앞에 둔 메뉴가 먼저 나온다. 행동 기반 항목은 만들지 않는다(recommend 가 아이에게는 refresh 를 건너뛴다)."""
+    if not menus or _role(conn, subject_user_id) != "child":
+        return
+    order = {r["menu_id"]: r["sort_order"] for r in conn.execute(
+        "SELECT menu_id, sort_order FROM limit_allowed_menus WHERE member_user_id = ?", (subject_user_id,))}
+    n = max(len(order), 1)
+    for m in menus:
+        if m["id"] in order:
+            m["_factors"].append(("guardian_order", round(WEIGHTS["guardian_order"] * (n - order[m["id"]]) / n, 3), order[m["id"]], None))
+
+
+def child_reason(m: dict) -> str:
+    """아이 카드의 쉬운 이유(반말·짧게). 별점 이유(T037)가 있으면 그것을 쓴다."""
+    pos = sorted([x for x in m.get("_factors", []) if x[1] > 0 and x[0] != "guardian_order"], key=lambda x: -x[1])
+    for name, _, key, _ in pos:
+        if name == "popularity" and (key or {}).get("reason"):
+            return key["reason"]
+        if name in ("category_pref", "tag_pref", "food_like"):
+            return f"좋아하는 '{key}' 음식이야"
+    return "엄마 아빠가 골라 준 음식이야"
+
+
 def reason_text(m: dict, conds: list) -> str:
     """쉬운 추천 이유 한 줄. '안전해요'라고 쓰지 않는다."""
     pos = sorted([x for x in m.get("_factors", []) if x[1] > 0], key=lambda x: -x[1])
+    pos = [x for x in pos if x[0] != "popularity" or (x[2] or {}).get("reason")]      # 표본이 적은 별점은 이유로 쓰지 않는다
     if pos:
         name, _, key, _ = pos[0]
         if name == "recent_like":
@@ -418,6 +478,8 @@ def reason_text(m: dict, conds: list) -> str:
             return "이 시간에 자주 드시던 종류예요"
         if name == "restaurant_pref":
             return "자주 찾으시던 가게예요"
+        if name == "popularity":
+            return key["reason"]
     if conds:
         return "건강 조건 참고값에 맞춰 골랐어요(의학적 기준은 아니에요)"
     return "지금 주문할 수 있는 메뉴예요"
@@ -480,24 +542,27 @@ def health_note(conds: list) -> str | None:
 
 # ---------------------------------------------------------------- API 진입점
 def resolve_subject(conn, actor, for_user_id: int | None) -> int:
-    """아동은 이 절을 쓸 수 없다(행동 기반 추천 없음 — 보호자 허용 목록 순서). 보호자는 연결된 구성원(active)만."""
+    """D30(T036): 아이도 본인 추천을 받는다(보호자가 허용한 메뉴 안에서만, 행동 기반 항목 없음). 아이는 다른 사람 것을 볼 수 없다.
+    보호자는 연결된 구성원(active, 아이 포함 — 아이 화면 미리 보기)만."""
     if actor.role == "child":
-        raise errors.forbidden("forbidden_role", "이 계정으로는 할 수 없는 일이에요")
-    uid = access.resolve_subject(conn, actor, for_user_id, "health", action="view", resource="recommendations")
-    if uid != actor.user_id:
-        r = conn.execute("SELECT role FROM users WHERE id = ?", (uid,)).fetchone()
-        if r and r["role"] == "child":
-            raise errors.forbidden("forbidden_role", "아이에게는 보호자가 고른 허용 목록을 그대로 보여 줘요")
-    return uid
+        if for_user_id not in (None, actor.user_id):
+            raise errors.not_found()
+        return actor.user_id
+    return access.resolve_subject(conn, actor, for_user_id, "health", action="view", resource="recommendations")
 
 
 def recommend(conn, actor, for_user_id: int | None = None, *, restaurant_id: int | None = None, include_more: bool = True,
               via: str = "app") -> dict:
     """GET /api/recommendations 와 음성 get_recommendations. 쓰기 트랜잭션 안에서 부른다(행동 항목 갱신·기록)."""
     uid = resolve_subject(conn, actor, for_user_id)
-    P.refresh_behavior_items(conn, uid)
+    is_child = _role(conn, uid) == "child"
+    if not is_child:                       # 아이에게는 행동 기반 개인화 항목을 만들지 않는다
+        P.refresh_behavior_items(conn, uid)
     res = run_pipeline(conn, uid, placed_by_user_id=actor.user_id, restaurant_id=restaurant_id)
     ranked = res["ranked"]
+    if is_child:
+        for m in ranked:
+            m["_reason"] = child_reason(m)
     cards, more = ranked[:MAX_CARDS], (ranked[MAX_CARDS:MAX_CARDS + MAX_MORE] if include_more else [])
     log_id = write_log(conn, uid, actor.user_id, res, [m["id"] for m in cards + more], via=via)
     return {"for_user_id": uid, "cards": [reco_menu(m) for m in cards], "more": [reco_menu(m) for m in more],

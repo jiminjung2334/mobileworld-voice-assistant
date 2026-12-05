@@ -63,6 +63,11 @@ TOOLS: list[dict] = [
     {"name": "acknowledge_arrival", "roles": ["senior"], "kind": "write",
      "description": "도착한 음식을 받았다고 알린다(\"받았어요\").",
      "parameters": {"type": "object", "properties": {"order_id": _ORDER_ID}, "additionalProperties": False}},
+    {"name": "rate_order", "roles": ["senior", "guardian"], "kind": "write",
+     "description": "드신 주문에 별점(0~5개, 0도 됨)을 남긴다. 돈이 오가지 않아 확인 질문 없이 바로 저장한다(D32). "
+                    "order_id 가 없으면 아직 별점을 안 준 가장 최근 주문. 사용자가 숫자를 말했을 때만 부른다.",
+     "parameters": {"type": "object", "properties": {"order_id": _ORDER_ID, "stars": {"type": "integer", "minimum": 0, "maximum": 5}},
+                    "required": ["stars"], "additionalProperties": False}},
     {"name": "list_orders", "roles": ["senior", "guardian"], "kind": "read",
      "description": "최근 주문 목록.",
      "parameters": {"type": "object", "properties": {"limit": {"type": "integer", "minimum": 1, "maximum": 10},
@@ -126,6 +131,9 @@ ERROR_SAY = {
     "approval_not_pending": "이미 처리했거나 시간이 지난 요청이에요",
     "settings_health_not_by_voice": "건강·알레르기 정보는 말로 바꾸지 않아요. 화면에서 확인하고 바꿔 주세요",
     "link_not_active": "아직 가족 연결이 끝나지 않았어요",
+    "review_exists": "이 주문에는 이미 별점을 주셨어요",
+    "no_pending_review": "별점을 드릴 주문이 없어요",
+    "order_not_completed": "음식을 받은 뒤에 별점을 줄 수 있어요",
 }
 
 
@@ -502,6 +510,25 @@ class Toolbox:
         if not r.ok:
             return from_api(r)
         return ok({"order_id": o["id"], "acknowledged": True}, "받으신 걸 확인했어요. 맛있게 드세요", changed="orders")
+
+    # -------------------------------------------------------------- 쓰기(확인 없음): 별점(D32 — 돈이 오가지 않는다)
+    async def pending_reviews(self) -> list[dict]:
+        """아직 별점을 안 준 내 완료 주문(최신이 앞). 못 읽으면 빈 목록."""
+        r = await self.p.request("GET", "/api/reviews/pending")
+        return ((r.body or {}).get("orders") or []) if r.ok else []
+
+    async def _t_rate_order(self, stars: int, order_id: str | None = None) -> dict:
+        if not order_id:
+            pend = await self.pending_reviews()
+            if not pend:
+                return fail("no_pending_review")
+            order_id = pend[0]["order_id"]
+        r = await self.p.request("POST", f"/api/orders/{order_id}/review", json={"rating": stars})
+        if not r.ok:
+            return from_api(r)
+        rv = (r.body or {}).get("review") or {}
+        say = f"별 {stars}개, 잘 받았어요. 고맙습니다" if stars else "별 0개로 남겼어요. 더 나아지도록 전할게요"
+        return ok({"order_id": order_id, "rating": rv.get("rating", stars), "review_id": rv.get("id")}, say)
 
     # -------------------------------------------------------------- 준비(prepare) → 확인 질문
     async def _t_prepare_order(self, menu_id: int, quantity: int = 1, for_user_id: int | None = None) -> dict:

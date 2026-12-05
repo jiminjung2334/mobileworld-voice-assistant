@@ -89,3 +89,10 @@
 .bm-footer { padding: var(--bm-space-6) var(--bm-page-pad) var(--bm-space-8); text-align: center; }
 
 h1[tabindex="-1"]:focus { outline: none; }
+
+/* T038: 가족 카드(구성원별 설정 버튼 2칸씩), 유형 고르기 카드, 짧은 요약 */
+.bm-actions--wrap > * { flex: 1 1 calc(50% - var(--bm-gap-touch)); min-width: 0; }
+.bm-card--link { color: inherit; text-decoration: none; }
+.bm-card--link:hover { background: var(--bm-c-surface-2); }
+.bm-summary--compact { gap: var(--bm-space-1); }
+.bm-summary--compact .bm-summary__row { padding-block: var(--bm-space-1); }

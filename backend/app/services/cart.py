@@ -121,6 +121,29 @@ def allowed_menu_ids(conn, user_id: int, restaurant_id: int | None = None):
         return "unavailable"
 
 
+def member_allowed_menu_ids(conn, user_id: int, role: str, restaurant_id: int | None = None):
+    """받는 사람이 고를 수 있는 메뉴 id 집합(D30·D31). 제한 없음은 None, 결제 쪽이 없으면 'unavailable'.
+    아이는 보호자가 고른 메뉴만: 허용 목록 모드가 아니어도 limit_allowed_menus 줄(빼는 메뉴 제외)만 허용한다(고른 것이 없으면 빈 집합)."""
+    allowed = allowed_menu_ids(conn, user_id, restaurant_id)
+    if role != "child" or allowed == "unavailable":
+        return allowed
+    excluded = {r[0] for r in conn.execute("SELECT menu_id FROM limit_excluded_menus WHERE member_user_id = ?", (user_id,))}
+    if allowed is not None and (not excluded or _menus_mode(conn, user_id) == "allowlist"):
+        return allowed                       # 허용 목록 모드(빼는 메뉴는 이미 빠짐)
+    # 모드 'all': 아이는 그래도 보호자가 고른 줄만(빼는 메뉴만 있는 경우 limits 는 '전체 − 빼는 메뉴'를 주므로 여기서 다시 좁힌다)
+    sql = "SELECT a.menu_id FROM limit_allowed_menus a JOIN menus m ON m.id = a.menu_id WHERE a.member_user_id = ?"
+    params: list = [user_id]
+    if restaurant_id is not None:
+        sql += " AND m.restaurant_id = ?"
+        params.append(restaurant_id)
+    return {r[0] for r in conn.execute(sql, params)} - excluded
+
+
+def _menus_mode(conn, user_id: int) -> str:
+    r = conn.execute("SELECT menus_mode FROM spending_limits WHERE member_user_id = ?", (user_id,)).fetchone()
+    return r[0] if r else "all"
+
+
 # ---------------------------------------------------------------- 받는 사람(subject)
 @dataclass
 class Subject:
@@ -509,6 +532,11 @@ def evaluate(conn, spec: Spec, *, with_preview: bool = True) -> Evaluation:
             ev.problems.append(problem("below_minimum", shortfall=int(r["min_order_amount"] or 0) - ev.amounts["items_amount"]))
         if ev.amounts["total_amount"] <= 0:
             ev.problems.append(problem("amount_invalid"))
+    # 아이는 보호자가 고른 메뉴만(D30). 결제 쪽 한도 검사(menus_mode)와 별개로 여기서도 막는다
+    if subj.role == "child" and ev.lines:
+        allowed = member_allowed_menu_ids(conn, subj.user_id, "child")
+        if allowed != "unavailable" and not set(ev.menu_ids) <= (allowed or set()):
+            ev.problems.append(problem("menu_not_allowed"))
     # 어르신·아동은 진행 중 주문이 있으면 새 주문 불가(기존 규칙 D5)
     if subj.role in ("senior", "child") and has_active_order(conn, subj.user_id):
         ev.problems.append(problem("order_in_progress"))
@@ -549,9 +577,12 @@ def cart_dict(conn, ev: Evaluation, viewer) -> dict:
            "limit": None, "is_test": True}
     if ev.limit is not None:
         lim = dict(ev.limit)
-        if viewer.role == "child":
+        if viewer.role == "child":            # 아이에게는 남은 한도·결제수단을 보이지 않는다(T-10)
             lim.pop("remaining", None)
+            lim.pop("payment_mode", None)
         out["limit"] = lim
+    if viewer.role == "child":
+        out["coupon"] = None
     return out
 
 
@@ -583,7 +614,7 @@ def _strict_menu(conn, menu_id: int, subj: Subject, *, check_allowlist: bool) ->
     if code:
         raise_problem(problem(code))
     if check_allowlist:
-        allowed = allowed_menu_ids(conn, subj.user_id, m["restaurant_id"])
+        allowed = member_allowed_menu_ids(conn, subj.user_id, subj.role, m["restaurant_id"])
         if allowed not in (None, "unavailable") and m["id"] not in allowed:
             raise_problem(problem("menu_not_allowed"))
     return m, r
@@ -624,7 +655,10 @@ def add_item(conn, actor, *, for_user_id: int | None, menu_id: int, quantity: in
 
 
 def quick(conn, actor, *, for_user_id: int | None, menu_id: int, quantity: int = 1) -> dict:
-    """어르신의 '추천 메뉴 한 번 누르기': 장바구니를 비우고 그 메뉴 하나(옵션 기본값)를 담는다."""
+    """어르신·아이의 '추천 메뉴 한 번 누르기'(D30): 장바구니를 비우고 그 메뉴 하나(옵션 기본값)를 담는다.
+    아이는 보호자가 고른 메뉴만, 수량 1개(아이 화면에는 수량 고르기가 없다)."""
+    if actor.role == "child" and quantity != 1:
+        raise errors.bad_request(fields={"quantity": "한 개씩 고를 수 있어요"})
     if not (1 <= quantity <= MAX_QTY):
         raise errors.bad_request(fields={"quantity": "1개에서 20개 사이로 골라 주세요"})
     with tx(conn):

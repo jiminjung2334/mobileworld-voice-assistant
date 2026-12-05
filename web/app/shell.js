@@ -109,11 +109,53 @@ export async function bootShell(cfg) {
 
   await router.start();
   refreshCounts();
+  /* 별점 요청(D32): 처음 열 때 GET /api/reviews/pending, 이후 review.prompt 이벤트 */
+  settle(BM.api("GET", "/api/reviews/pending", undefined, { noRedirect: true })).then((r) => {
+    if (!r.ok) return;
+    const list = (r.data.orders || r.data.pending || r.data.items || []).map(normPending).filter((x) => x.order_id && !laterHas(x.order_id));
+    if (list.length) reviewPrompt(list[0]);
+  });
   startEvents((evs) => {
+    const rp = evs.find((e) => e.type === "review.prompt");
+    if (rp) reviewPrompt(normPending(rp.payload || {}));
     router.event(evs);
     refreshCounts();
     if (cfg.onEvents) cfg.onEvents(evs, S);
   });
   return S;
+}
+/* ───── 별점 요청 시트(D32): 별 0~5 + 글(골라도 됨) + 나중에 하기 ───── */
+const normPending = (x) => ({ order_id: x.order_id || x.id, name: (x.menu_names && x.menu_names.join(", ")) || (x.items && x.items.map((i) => i.name).join(", ")) || x.menu_name || "",
+  restaurant: (x.restaurant && x.restaurant.name) || x.restaurant_name || "", is_demo: !!((x.restaurant && x.restaurant.is_demo) || x.is_demo), body: x.can_write_body !== false });
+const LATER = "bm_review_later";
+const laterGet = () => { try { return JSON.parse(sessionStorage.getItem(LATER) || "[]"); } catch (e) { return []; } };
+const laterHas = (id) => laterGet().includes(String(id));
+const laterAdd = (id) => { try { sessionStorage.setItem(LATER, JSON.stringify([...laterGet(), String(id)].slice(-30))); } catch (e) { /* 보조 저장 */ } };
+let prompting = false;
+async function reviewPrompt(p) {
+  if (!p.order_id || laterHas(p.order_id) || prompting) return;
+  /* 다른 확인 시트가 열려 있으면 끊지 않고 알림만(알림 화면·주문 화면에서 다시 할 수 있다) */
+  if (document.querySelector(".bm-sheet-host")) { toast("별점 주기 요청이 왔어요. 알림에서 볼 수 있어요."); return; }
+  prompting = true;
+  const fd = await sheet({
+    title: `방금 드신 ${p.name || "음식"} 어떠셨어요?`,
+    desc: p.restaurant ? `${p.restaurant}${p.is_demo ? " (데모 가게)" : ""}` : "",
+    body: html`<fieldset class="bm-field bm-fieldset" data-field="rating"><legend class="bm-label">별점(0~5개)</legend><div class="bm-segment" role="radiogroup">
+      ${[0, 1, 2, 3, 4, 5].map((n) => html`<label class="bm-seg-radio"><input type="radio" name="rating" value="${n}"><span>${n}개</span></label>`)}</div>
+      <p class="bm-hint">0개는 별로였어요, 5개는 아주 좋았어요.</p></fieldset>
+      ${p.body ? html`<div class="bm-field"><label class="bm-label" for="rp-body">한마디(골라도 돼요)</label><textarea class="bm-textarea" id="rp-body" name="body" maxlength="1000"></textarea></div>` : ""}
+      ${p.is_demo ? html`<p class="bm-caption">데모 가게 별점은 '데모 리뷰'로 표시돼요.</p>` : ""}`,
+    confirm: "별점 주기", cancel: "나중에 하기",
+    validate: (f) => (f.get("rating") == null ? "별을 골라 주세요(0개도 고를 수 있어요)." : ""),
+  });
+  prompting = false;
+  if (!fd) { laterAdd(p.order_id); return; }
+  try {
+    await BM.api("POST", `/api/orders/${p.order_id}/review`, { rating: Number(fd.get("rating")), body: (fd.get("body") || "").trim() || undefined });
+    toast("별점을 남겼어요. 고맙습니다");
+  } catch (err) {
+    laterAdd(p.order_id);
+    toast(err.code === "review_exists" ? "이미 별점을 남긴 주문이에요" : errMsg(err));
+  }
 }
 export { raw };
