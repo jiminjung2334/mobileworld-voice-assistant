@@ -44,7 +44,7 @@ async function boot() {
   window.addEventListener("hashchange", route);
   if (qs.get("role") && !location.hash) {
     const r = qs.get("role");
-    history.replaceState(null, "", location.search + "#/" + (r === "child" ? "code/child" : r === "senior" && !qs.get("login") ? "senior" : "login/" + r));
+    history.replaceState(null, "", location.search + "#/" + (r === "child" ? "code/child" : r === "senior" && !qs.get("login") ? "code/senior" : "login/" + r));
   }
   route();
 }
@@ -73,17 +73,17 @@ function start() {
   document.title = "밥마중 — 시작하기";
   return html`<div class="bm-stack bm-stack--loose">
     <div class="bm-start-hero"><img src="/shared/brand/logo-mark.svg" alt=""><h1 class="bm-h1">밥마중</h1><p class="bm-body">따뜻한 밥 한 끼, 가족이 챙겨 드려요</p></div>
+    <a class="bm-btn bm-btn--primary bm-btn--block" id="split-link" href="/split.html">${icon("swap")}보호자·어르신 나란히 보기</a>
     ${LOGGED.length ? html`<section class="bm-stack bm-stack--tight" aria-label="이어서 하기"><h2 class="bm-h3">들어와 있는 계정</h2>
       ${LOGGED.map((x) => html`<a class="bm-list-row bm-card" href="${x.me.user.home_path}"><span class="bm-list-row__main"><span class="bm-list-row__title">${x.me.user.display_name}님으로 이어서 하기</span><span class="bm-list-row__sub">${ROLE_NAME[x.me.user.role] || x.me.user.role} 화면${x.me.session && x.me.session.kind === "demo" ? " · 데모" : ""}</span></span>${icon("chevron-right", "bm-list-row__chev")}</a>`)}</section>` : ""}
     <section class="bm-actions" aria-label="누가 쓰시나요?"><h2 class="bm-h2">누가 쓰시나요?</h2>
-      <a class="bm-role-btn bm-role-btn--senior" href="#/senior"><img class="bm-role-btn__pic" src="/shared/brand/role-senior.svg" alt=""><span class="bm-role-btn__text">어르신으로 시작<span class="bm-role-btn__sub">추천 메뉴를 눌러 주문해요</span></span></a>
+      <a class="bm-role-btn bm-role-btn--senior" href="#/code/senior"><img class="bm-role-btn__pic" src="/shared/brand/role-senior.svg" alt=""><span class="bm-role-btn__text">어르신으로 시작<span class="bm-role-btn__sub">보호자에게 받은 가족 번호를 눌러요</span></span></a>
       <a class="bm-role-btn bm-role-btn--guardian" href="#/login/guardian"><img class="bm-role-btn__pic" src="/shared/brand/role-guardian.svg" alt=""><span class="bm-role-btn__text">보호자로 시작<span class="bm-role-btn__sub">가족 식사·한도·승인을 챙겨요</span></span></a>
       <a class="bm-role-btn bm-role-btn--child" href="#/code/child"><img class="bm-role-btn__pic" src="/shared/brand/role-child.svg" alt=""><span class="bm-role-btn__text">어린이로 시작<span class="bm-role-btn__sub">가족 번호를 눌러요</span></span></a>
-      <a class="bm-role-btn" href="#/login/general"><img class="bm-role-btn__pic" src="/shared/brand/role-general.svg" alt=""><span class="bm-role-btn__text">혼자 주문하기<span class="bm-role-btn__sub">가게를 찾아 직접 주문해요</span></span></a></section>
+      <a class="bm-role-btn bm-role-btn--merchant" href="/merchant/"><img class="bm-role-btn__pic" src="/shared/brand/role-merchant.svg" alt=""><span class="bm-role-btn__text">가게 사장님으로 시작<span class="bm-role-btn__sub">주문을 받고 관리해요</span></span></a></section>
     ${META.demo_login_enabled ? html`<a class="bm-btn bm-btn--block" href="#/demo">${icon("eye")}데모로 둘러보기</a>` : ""}
-    <a class="bm-btn bm-btn--ghost bm-btn--block" href="/split.html">${icon("swap")}나란히 보기(보호자·어르신·가게 시연)</a>
     <button type="button" class="bm-btn bm-btn--ghost bm-btn--block" id="install" hidden>${icon("plus")}홈 화면에 앱으로 설치하기</button>
-    <nav class="bm-start-links" aria-label="다른 입구"><a class="bm-link" href="/merchant/">${icon("store", "bm-icon--sm")} 가게 사장님</a><a class="bm-link" href="/admin/">${icon("chart", "bm-icon--sm")} 운영자</a></nav>
+    <nav class="bm-start-links" aria-label="다른 입구"><a class="bm-link" href="/admin/">${icon("chart", "bm-icon--sm")} 운영자</a></nav>
     ${notice("demo", "시연용 서비스예요", "주문할 수 있는 곳은 데모 가게뿐이고 결제는 테스트예요. 실제 정보를 넣지 마세요.")}
   </div>`;
 }
@@ -94,14 +94,14 @@ function senior() {
   return html`<div class="bm-stack" data-mode="senior">${back()}<h1 class="bm-h1">어르신으로 시작</h1>
     <p class="bm-body">보호자에게 받은 가족 번호를 누르면 시작돼요. 비밀번호는 필요 없어요.</p>
     <div class="bm-actions"><a class="bm-btn bm-btn--primary bm-btn--lg bm-btn--block" href="#/code/senior">${icon("family")}가족 번호 넣기</a>
-      <a class="bm-btn bm-btn--block" href="#/login/senior">아이디로 들어가기</a>
-      <a class="bm-btn bm-btn--ghost bm-btn--block" href="#/signup/senior">혼자 가입하기</a></div></div>`;
+      <a class="bm-btn bm-btn--block" href="#/login/senior">아이디로 들어가기</a></div>
+    <p class="bm-sub">가족 번호가 없으면 보호자에게 부탁해 주세요. 어르신 계정은 보호자가 가족 화면에서 만들어요.</p></div>`;
 }
 
 /* ───── X-02 로그인 ───── */
 function login(role) {
   document.title = `${ROLE_NAME[role] || ""} 로그인 · 밥마중`;
-  const canSignup = ["guardian", "general", "senior"].includes(role);
+  const canSignup = role === "guardian";  /* D37·D38-1: 화면에서 가입은 보호자만(일반·어르신 가입 진입점 제거, 서버 API·기존 계정 로그인은 그대로) */
   return html`<div class="bm-stack">${back(role === "senior" ? "#/senior" : "#/")}<h1 class="bm-h1">${role === "guardian" ? "보호자 로그인" : role === "senior" ? "어르신 로그인" : role === "general" ? "로그인" : ROLE_NAME[role] + " 로그인"}</h1>
     ${qs.get("expired") ? notice("warning", "로그인 시간이 끝났어요", "다시 들어와 주세요.") : ""}
     <form class="bm-stack" id="login-form" novalidate>
@@ -140,12 +140,12 @@ async function doLogin(form) {
 
 /* ───── 가입 ───── */
 function signup(role) {
-  document.title = "가입하기 · 밥마중";
-  return html`<div class="bm-stack">${back(role === "senior" ? "#/senior" : `#/login/${role}`)}<h1 class="bm-h1">가입하기</h1>
-    ${notice("demo", "시연용이에요. 실제 정보를 넣지 마세요", "이름은 별명이어도 돼요. 아이 계정은 보호자가 가족 화면에서 만들어요.")}
+  document.title = "보호자로 가입 · 밥마중";
+  /* D38-1: 가입은 보호자만. 어르신·아이 계정은 보호자가 가족 화면에서 만들고 가족 번호로 들어온다. */
+  return html`<div class="bm-stack">${back("#/login/guardian")}<h1 class="bm-h1">보호자로 가입</h1>
+    ${notice("demo", "시연용이에요. 실제 정보를 넣지 마세요", "이름은 별명이어도 돼요. 어르신·아이 계정은 가입한 뒤 가족 화면에서 만들어 가족 번호를 드려요.")}
     <form class="bm-stack" id="signup-form" novalidate>
-      <fieldset class="bm-fieldset bm-stack bm-stack--tight" data-field="role"><legend class="bm-label">어떻게 쓰실 건가요?</legend>
-        ${[["guardian", "보호자 — 부모님·아이 식사를 챙겨요"], ["general", "혼자 주문하기"], ["senior", "어르신 — 내 식사를 주문해요"]].map(([v, l]) => html`<label class="bm-check"><input type="radio" name="role" value="${v}" ${v === role ? raw("checked") : ""}><span class="bm-check__box"></span><span>${l}</span></label>`)}</fieldset>
+      <input type="hidden" name="role" value="guardian">
       <div class="bm-field"><label class="bm-label" for="su-name">부를 이름</label><input class="bm-input" id="su-name" name="display_name" maxlength="20" autocomplete="nickname"></div>
       <div class="bm-field"><label class="bm-label" for="su-id">아이디</label><input class="bm-input" id="su-id" name="login_id" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="20"><p class="bm-hint">영어 소문자와 숫자 4~20자</p></div>
       <div class="bm-field"><label class="bm-label" for="su-pw">비밀번호</label><input class="bm-input" id="su-pw" name="password" type="password" autocomplete="new-password"><p class="bm-hint">${META.password_min_len || 8}자 이상, 아이디와 다르게</p></div>
@@ -154,7 +154,7 @@ function signup(role) {
         <label class="bm-check"><input type="checkbox" name="agree_terms"><span class="bm-check__box"></span><span>이용약관에 동의해요(필수) <a class="bm-link" href="#" data-legal="terms">보기</a></span></label>
         <label class="bm-check"><input type="checkbox" name="agree_privacy"><span class="bm-check__box"></span><span>개인정보 수집·이용에 동의해요(필수) <a class="bm-link" href="#" data-legal="privacy">보기</a></span></label>
         <p class="bm-caption">약관과 처리방침은 법률 검토 전 초안이에요. 광고 수신 동의는 받지 않아요.</p></div>
-      <button type="submit" class="bm-btn bm-btn--primary bm-btn--lg bm-btn--block">가입하기</button></form></div>`;
+      <button type="submit" class="bm-btn bm-btn--primary bm-btn--lg bm-btn--block">보호자로 가입하기</button></form></div>`;
 }
 async function doSignup(form) {
   const fd = new FormData(form); const errs = {};
@@ -195,7 +195,7 @@ function code(role) {
   let digits = "";
   let retry = null;  /* 409 invite_wrong_slot: 번호는 소모되지 않았다 → 맞는 칸으로 같은 번호 다시 넣기 {role, code} (T034) */
   const draw = (msg, kind) => {
-    paintKeep(html`<div class="bm-stack" data-mode="${role === "child" ? "child" : "senior"}">${back(role === "senior" ? "#/senior" : "#/")}
+    paintKeep(html`<div class="bm-stack" data-mode="${role === "child" ? "child" : "senior"}">${back("#/")}
       <h1 class="bm-h1">${role === "child" ? "가족 번호를 눌러요" : "가족 번호 넣기"}</h1>
       <p class="bm-body">${role === "child" ? "엄마 아빠가 알려 준 번호예요." : `보호자에게 받은 ${N}자리 번호를 눌러 주세요.`}</p>
       <div class="bm-code bm-code--8" role="img" aria-label="가족 번호 ${N}자리 중 ${digits.length}자리 입력됨">${Array.from({ length: N }, (_, i) => html`<span class="bm-code__slot ${i < digits.length ? "is-filled" : i === digits.length ? "is-active" : ""}">${digits[i] || ""}</span>`)}</div>
@@ -260,7 +260,7 @@ async function demo() {
     ${notice("demo", "데모 계정이에요", r.notice || "실제 정보를 넣지 마세요.")}
     <p class="bm-sub">고른 역할의 화면으로 바로 들어가요. 데모 계정은 12시간 쓰지 않으면 끝나요.</p>
     <div class="bm-demo-list">${(r.accounts || []).map((a) => html`<button type="button" class="bm-btn bm-btn--block" data-demo="${a.user_id}" data-home="${a.home_path}"><span class="bm-badge bm-badge--${{ senior: "role-senior", guardian: "role-guardian", child: "role-child" }[a.role] || "demo"}">${ROLE_NAME[a.role] || a.role}</span>${a.display_name}${a.child_age_band ? ` (${band[a.child_age_band] || a.child_age_band})` : ""}</button>`)}</div>
-    <a class="bm-btn bm-btn--ghost bm-btn--block" href="/split.html">${icon("swap")}세 화면 나란히 보기</a></div>`);
+    <a class="bm-btn bm-btn--ghost bm-btn--block" href="/split.html">${icon("swap")}보호자·어르신 나란히 보기</a></div>`);
   view.onclick = async (e) => {
     const b = e.target.closest("[data-demo]"); if (!b) return;
     setBusy(b, true, "들어가는 중");

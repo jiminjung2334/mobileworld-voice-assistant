@@ -58,3 +58,5 @@
 - T041 | P5 | backend-engineer | 아동은 보호자가 고른 메뉴만(D35, 서버 전 경로) | IN_PROGRESS | 1 |
 - T040+ | P5 | frontend-engineer | (T040 추가) 아이 메뉴 미설정 안내·금액 숨김 점검·보호자 메뉴 선택 화면 건강 안내 | IN_PROGRESS | 1 |
 - T042 | P5 | frontend-engineer | 고령자 홈 추천 3개 한 화면(D36) | IN_PROGRESS | 1 |
+- T043 | P5 | frontend-engineer | 나란히 보기 2분할·시작 화면 사장님 진입(D37) | IN_PROGRESS | 1 |
+- T044 | P5 | frontend-engineer | 보호자·주문한 사람 양쪽 배달 현황(D38-2) | IN_PROGRESS | 1 |

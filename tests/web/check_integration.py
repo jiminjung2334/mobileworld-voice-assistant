@@ -228,20 +228,24 @@ with sync_playwright() as pw:
     else:
         step("운영자 취소 사유 = 서버 7개", False, "주문 없음(먼저 check_app/guardian 실행)")
 
-    # 7) 나란히 보기: 데모로 세 화면 → 보호자·어르신·음식점 iframe 이 각자 로그인 상태
+    # 7) 나란히 보기(D37 세로 2분할): 데모로 두 화면 → 보호자·어르신 iframe 이 각자 로그인 상태, [어린이] 토글 → 어린이 칸
     pw_ctx = b.new_context(viewport={"width": 1400, "height": 1000}, locale="ko-KR")
     sp = pw_ctx.new_page(); watch(sp)
     sp.goto(BASE + "/split.html"); sp.wait_for_timeout(1000)
     sp.click("#demo-all"); sp.wait_for_timeout(5000)
-    frames = {}
-    for fid in ["f-guardian", "f-senior", "f-third"]:
-        fr = sp.frame_locator("#" + fid)
-        frames[fid] = sp.evaluate(f"() => document.getElementById('{fid}').contentWindow.location.pathname")
-        frames[fid + "_foot"] = fr.locator("[data-legal-foot]").count()
-    ok = frames["f-guardian"] == "/guardian/" and frames["f-senior"] == "/senior/" and frames["f-third"].startswith("/merchant/")
-    logged = sp.evaluate("""() => ['f-guardian','f-senior','f-third'].map(id => { const d = document.getElementById(id).contentDocument; return !!d && !d.querySelector('form[data-login], #login, [data-route=login]') && !/로그인/.test((d.querySelector('h1')||{}).textContent||''); })""")
-    step("나란히 보기: 보호자·어르신·음식점 세 화면 동시·각자 로그인", ok and all(logged) and all(frames[k + "_foot"] == 1 for k in ["f-guardian", "f-senior", "f-third"]),
-         json.dumps(frames) + " logged=" + str(logged))
+    def split_frames():
+        fr = {}
+        for fid in ["f-guardian", "f-right"]:
+            fr[fid] = sp.evaluate(f"() => document.getElementById('{fid}').contentWindow.location.pathname")
+            fr[fid + "_foot"] = sp.frame_locator("#" + fid).locator("[data-legal-foot]").count()
+        fr["logged"] = sp.evaluate("""() => ['f-guardian','f-right'].map(id => { const d = document.getElementById(id).contentDocument; return !!d && !d.querySelector('form[data-login], #login, [data-route=login]') && !/로그인/.test((d.querySelector('h1')||{}).textContent||''); })""")
+        return fr
+    frames = split_frames()
+    ok = frames["f-guardian"] == "/guardian/" and frames["f-right"] == "/senior/" and sp.locator("iframe").count() == 2
+    step("나란히 보기: 보호자·어르신 두 화면 동시·각자 로그인", ok and all(frames["logged"]) and frames["f-guardian_foot"] == 1 and frames["f-right_foot"] == 1, json.dumps(frames, ensure_ascii=False))
+    sp.click("#pick [data-who=child]"); sp.wait_for_timeout(4000)
+    frames = split_frames()
+    step("나란히 보기: [어린이] 토글 → 보호자·어린이 각자 로그인", frames["f-guardian"] == "/guardian/" and frames["f-right"] == "/child/" and all(frames["logged"]), json.dumps(frames, ensure_ascii=False))
     if SHOTS:
         sp.screenshot(path=str(CAP / "v6_integration_split.png"))
     b.close()
