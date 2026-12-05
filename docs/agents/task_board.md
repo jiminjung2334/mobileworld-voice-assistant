@@ -41,3 +41,7 @@
 - T030 | P3 | frontend-engineer | 첫 화면·일반·보호자 화면 | DONE(점검 app 16·guardian 25·index 17단계 통과, 실제 결제까지) | 1 | web/index, app, guardian
 - T031 | P5 | frontend-engineer | 고령자·아동 화면 | DONE(접근성 점검 C1~C20 화면 항목 PASS, 아동 25장면 PASS, 승인 반영 3.4초·0.9초) | 1 | web/senior, child
 - T032 | P3 | frontend-engineer | 음식점·운영자 화면 | DONE(새 주문 1.3초 반영 실측, 운영자 탭 10개 오류 0) | 1 | web/merchant, admin
+
+## 5차 (2026-12-05) — 통합·검증·배포
+- T033 | P8 | backend-engineer | 통합 수정: 서버(연결·보안 S-02/S-06/S-07·통합 흐름 테스트) | DOING | 1 |
+- T034 | P8 | frontend-engineer | 통합 수정: 화면(사유 코드·음성 어르신 모드·만료 경고·푸터·폴링) | DOING | 1 |
