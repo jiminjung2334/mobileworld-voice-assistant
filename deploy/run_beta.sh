@@ -11,16 +11,24 @@ cd "$(dirname "$0")/.."
 PORT=8670; CF=/mnt/raid6/jiminj0420/bin/cloudflared
 mkdir -p var
 case "${1:-status}" in
+server)  # 터널(주소)은 그대로 두고 서버만 다시 켠다
+  [ -f var/beta_server.pid ] && kill "$(cat var/beta_server.pid)" 2>/dev/null; sleep 1
+  U=$(cat var/beta_url)
+  SKIP_TUNNEL=1 "$0" _serve;;
+_serve) U=$(cat var/beta_url);&
 start)
   [ -f var/beta_secret ] || (umask 077; python3 -c "import secrets;print(secrets.token_urlsafe(64))" > var/beta_secret)
   [ -f var/beta_admin ] || (umask 077; python3 -c "import secrets;print('opsadmin');print(secrets.token_urlsafe(12))" > var/beta_admin)
+  if [ -z "${SKIP_TUNNEL:-}" ]; then
   setsid nohup "$CF" tunnel --no-autoupdate --url "http://127.0.0.1:$PORT" > var/beta_tunnel.log 2>&1 < /dev/null & echo $! > var/beta_tunnel.pid
   for i in $(seq 60); do U=$(grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' var/beta_tunnel.log | grep -v '//api\.' | head -1 || true); [ -n "$U" ] && break; sleep 1; done
   echo "$U" > var/beta_url
+  fi
   ( export BM_ENV=prod BM_SECRET_KEY="$(cat var/beta_secret)" BM_DB_PATH=var/beta.db BM_LOG_DIR=var/log_beta \
       BM_COOKIE_SECURE=1 BM_TRUST_PROXY_HEADERS=1 BM_DEMO_SEED=1 BM_DEMO_LOGIN=1 BM_DEMO_ADMIN=0 \
       BM_ADMIN_LOGIN_ID="$(sed -n 1p var/beta_admin)" BM_ADMIN_PASSWORD="$(sed -n 2p var/beta_admin)" \
-      PAYMENT_PROVIDER=mock PAYMENT_RETURN_BASE_URL="$U" BM_ALLOWED_ORIGINS="$U"
+      PAYMENT_PROVIDER=mock PAYMENT_RETURN_BASE_URL="$U" BM_ALLOWED_ORIGINS="$U" \
+      OPENAI_API_KEY="$( [ -f var/beta_openai ] && cat var/beta_openai )"   # 음성: 옛 시연 서버와 같은 키(파일 600, var/ 는 git 제외)
     setsid nohup .venv/bin/python -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port $PORT --workers 1 --proxy-headers --no-access-log \
       > var/beta_server.log 2>&1 < /dev/null & echo $! > var/beta_server.pid )
   for i in $(seq 40); do curl -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:$PORT/healthz" 2>/dev/null | grep -q 200 && break; sleep 0.5; done
