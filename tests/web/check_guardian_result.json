@@ -182,7 +182,7 @@
   {
    "step": "가족 추가 → 가족 상세(연결 탭)",
    "ok": true,
-   "detail": "#/member/12?tab=link"
+   "detail": "#/member/6?tab=link"
   },
   {
    "step": "가족 번호 발급(8자리 표시)",
@@ -217,7 +217,7 @@
   {
    "step": "아이 허용 음식 저장",
    "ok": true,
-   "detail": "고를 수 있는 메뉴 12, 저장된 3"
+   "detail": "고를 수 있는 메뉴 12, 저장된 7"
   },
   {
    "step": "아이 알레르기 저장(확인 시트 거침)",
@@ -242,12 +242,12 @@
   {
    "step": "승인 → 결제 또는 주문 화면",
    "ok": true,
-   "detail": "#/pay/ord_5Z4NE1bbTgYJbL0o"
+   "detail": "#/pay/ord_xJaWBJ5dJAaaYKdr"
   },
   {
    "step": "보호자 테스트 결제 뒤 돌아옴",
    "ok": true,
-   "detail": "http://127.0.0.1:8650/guardian/#/order/ord_5Z4NE1bbTgYJbL0o"
+   "detail": "http://127.0.0.1:8661/guardian/#/order/ord_xJaWBJ5dJAaaYKdr"
   },
   {
    "step": "어르신 도움 요청 → 보호자 홈에 보임",
@@ -272,7 +272,7 @@
   {
    "step": "어르신 대신 주문 넣기",
    "ok": true,
-   "detail": "#/pay/ord_7OU8AqG44isWRLx8 "
+   "detail": "#/pay/ord_9PSkgdoW2aZEUoXt "
   },
   {
    "step": "지출 탭: 숫자 타일",

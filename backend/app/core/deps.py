@@ -60,7 +60,9 @@ def cookie_name(slot: str | None) -> str:
 def client_ip(request) -> str:
     st: Settings = request.app.state.settings
     if st.trust_proxy_headers:
-        h = request.headers.get("cf-connecting-ip") or (request.headers.get("x-forwarded-for") or "").split(",")[0]
+        # S-02: 클라이언트가 마음대로 적을 수 있는 X-Forwarded-For 앞쪽 값은 믿지 않는다.
+        # Cloudflare 가 덮어쓰는 CF-Connecting-IP, 없으면 X-Forwarded-For 의 마지막 값(가장 가까운 프록시가 붙인 값)만 쓴다.
+        h = request.headers.get("cf-connecting-ip") or (request.headers.get("x-forwarded-for") or "").split(",")[-1]
         if h.strip():
             return h.strip()
     return request.client.host if request.client else ""

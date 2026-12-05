@@ -82,15 +82,28 @@ def test_guessing_is_rate_limited_per_address(api, settings, clock):
     assert s.post("/api/auth/invite/redeem", json={"code": code}).status_code == 200    # 다른 기기(진짜 어르신)는 된다
 
 
-def test_guessing_is_rate_limited_for_whole_service(api, settings):
-    """주소를 바꿔 가며 대입해도 서비스 전체 한도에서 막힌다(가족 코드 무작위 대입 방지)."""
+def test_guessing_from_many_addresses_does_not_block_real_family(api, settings):
+    """S-02: 주소를 바꿔 가며 대입해도 서비스 전체를 막지 않는다(막으면 모든 가족이 연결 못 함). 막기는 접속(주소)별로만."""
     g, s = _senior_profile(api)
     code = _issue(g, s.member_id)["code"]
     wrong = "%08d" % ((int(code) + 7) % 10 ** 8)
-    for i in range(settings.invite_max_fail_global):
+    for i in range(settings.invite_max_fail_global + 5):
         assert api.anon(ip=f"10.5.{i // 200}.{i % 200 + 1}").post("/api/auth/invite/redeem", json={"code": wrong}).status_code == 401
-    r = api.anon(ip="10.6.0.1").post("/api/auth/invite/redeem", json={"code": code})
-    assert r.status_code == 429
+    assert api.anon(ip="10.6.0.1").post("/api/auth/invite/redeem", json={"code": code}).status_code == 200
+
+
+@pytest.mark.parametrize("role,wrong_slot", [("senior", "child"), ("child", "senior"), ("senior", "guardian")])
+def test_redeem_in_wrong_slot_is_409_and_keeps_code(api, role, wrong_slot):
+    """번호가 가리키는 구성원 역할과 다른 화면(X-BM-Slot)에서 넣으면 번호를 쓰지 않고 409. 맞는 화면에서 같은 번호가 된다."""
+    g = api.guardian()
+    m = api.add_member(g, role, link=False)
+    code = _issue(g, m.member_id)["code"]
+    r = api.anon(slot=wrong_slot).post("/api/auth/invite/redeem", json={"code": code})
+    assert (r.status_code, err(r)) == (409, "invite_wrong_slot") and r.json()["error"]["member_role"] == role
+    assert "bm_sid" not in "".join(r.headers.get_list("set-cookie"))
+    ok = api.anon(slot=role).post("/api/auth/invite/redeem", json={"code": code})
+    assert ok.status_code == 200 and f"bm_sid_{role}=" in ok.headers["set-cookie"]
+    assert ok.json()["user"]["role"] == role
 
 
 def test_senior_must_accept_before_guardian_sees_anything(api, db):

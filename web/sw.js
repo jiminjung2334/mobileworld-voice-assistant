@@ -2,10 +2,10 @@
  * - 화면 껍데기(HTML·CSS·JS·아이콘)만 저장해 두고, 연결이 끊기면 "오프라인 안내 화면"을 보인다.
  * - /api/ 응답(주문·결제·한도·개인정보)은 절대 저장하지 않는다. 늘 서버에 묻는다(판단은 서버가 한다).
  * - 화면 파일은 "네트워크 먼저, 안 되면 저장본" — 개발 중 바뀐 화면이 바로 보이게. */
-const VERSION = "bm-v6-shell-1";
+const VERSION = "bm-v6-shell-2";
 const SHELL = [
   "/", "/index.html", "/manifest.webmanifest",
-  "/shared/tokens.css", "/shared/components.css", "/shared/api.js", "/shared/icons/sprite.svg", "/shared/brand/logo-mark.svg",
+  "/shared/tokens.css", "/shared/components.css", "/shared/api.js", "/shared/session-guard.js", "/shared/icons/sprite.svg", "/shared/brand/logo-mark.svg",
   "/shared/illust/error.svg", "/shared/illust/empty.svg", "/shared/illust/rest.svg",
   "/app/", "/app/index.html", "/app/app.css", "/app/bm-ui.js", "/app/router.js", "/app/shell.js", "/app/shop.js", "/app/main.js",
   "/guardian/", "/guardian/index.html", "/guardian/main.js", "/app/pwa/icon-192.png",

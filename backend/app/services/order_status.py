@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from datetime import timedelta
 
+import logging
+
 from ..core import clock, errors, events
 from ..core.db import tx
 from ..domain import order_state as S
@@ -18,6 +20,28 @@ NOTIFY_CUSTOMER = {"awaiting_approval", "awaiting_payment", "accepted", "cooking
                    "approval_rejected", "approval_expired", "payment_failed", "canceled", "store_rejected"}
 NOTIFY_RESTAURANT = {"paid": ("새 주문이 들어왔어요", "주문을 확인하고 접수해 주세요"),
                      "canceled": ("주문이 취소됐어요", "접수 전에 주문이 취소됐어요")}
+
+
+log = logging.getLogger("bapmajung.orders")
+
+
+def order_feedback(conn, order_id: int, action: str) -> None:
+    """추천 학습용 주문·취소 기록(recommendations.record_order_feedback, 같은 트랜잭션). 아동은 개인화 추천을 하지 않으므로 남기지 않는다."""
+    o = get_order(conn, order_id)
+    u = conn.execute("SELECT role FROM users WHERE id = ?", (o["user_id"],)).fetchone()
+    if not u or u["role"] == "child":
+        return
+    from . import recommendations          # 늦게 가져온다(순환 import 방지)
+    mids = [r[0] for r in conn.execute("SELECT menu_id FROM order_items WHERE order_id = ? ORDER BY id", (order_id,))]
+    recommendations.record_order_feedback(conn, o["user_id"], mids, action)
+
+
+def _after_cancel(conn, order_id: int) -> None:
+    """취소·거절이 된 트랜잭션 안: 진행 중 테스트 배달 취소(delivery.on_order_canceled), 추천 기록(canceled).
+    누가 취소하든(고객·보호자·가게·운영자·정리 작업) 여기서 한 번에 부른다. 여러 번 불려도 결과는 같다."""
+    from . import delivery
+    delivery.on_order_canceled(conn, order_id)
+    order_feedback(conn, order_id, "canceled")
 
 
 def get_order(conn, order_id: int):
@@ -88,6 +112,8 @@ def transition(conn, order_id: int, to_status: str, *, actor_type: str, actor_us
             "INSERT INTO order_status_history(order_id, from_status, to_status, actor_type, actor_user_id, reason_code, note, created_at) VALUES (?,?,?,?,?,?,?,?)",
             (order_id, frm, to_status, actor_type, actor_user_id, reason_code, note, now_s))
         _emit(conn, o, frm, to_status)
+        if to_status in ("canceled", "store_rejected"):
+            _after_cancel(conn, order_id)
         return {"order_id": order_id, "public_id": o["public_id"], "from": frm, "to": to_status, "refund_pending": bool(refund or o["refund_pending"])}
 
 

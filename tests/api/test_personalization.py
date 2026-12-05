@@ -30,7 +30,7 @@ def test_item_has_source_times_status_and_consent_rule(api):
     it2 = u.ok("POST", "/api/profile/items", 201, json={"kind": "category_pref", "key": "죽"})["item"]
     assert it2["is_sensitive"] is False
     prof = u.ok("GET", "/api/profile")
-    assert {i["key"] for i in prof["items"]} == {"새우", "죽"} and prof["consent"] == {"health_info": True}
+    assert {i["key"] for i in prof["items"]} == {"새우", "죽"} and prof["consent"]["health_info"] is True
     assert u.ok("GET", "/api/profile?kind=allergy")["items"][0]["key"] == "새우"
     assert u.get("/api/profile?kind=nope").status_code == 400
 
@@ -201,3 +201,35 @@ def test_patch_and_delete_scrub(api, db):
                         (it["id"],)).fetchone()[0]
     assert leaked == 0
     assert u.delete(f"/api/profile/items/{it['id']}").status_code == 404
+
+
+# ---------------------------------------------------------------- T033 통합 수정: 중복 저장·true 값·건강 조건 key
+def test_same_kind_key_updates_instead_of_duplicating(api, db):
+    fam = api.family(seniors=1)
+    g, s = fam.guardian, fam.seniors[0]
+    consent(api, s.user_id)
+    a = g.ok("POST", "/api/profile/items", 201, json={"for_user_id": s.user_id, "kind": "allergy", "key": "땅콩"})["item"]
+    assert a["value"] is None                                     # 값을 안 주면 true 가 아니라 비움(화면에 'true' 가 안 보이게)
+    b = g.ok("POST", "/api/profile/items", 201, json={"for_user_id": s.user_id, "kind": "allergy", "key": "땅콩", "value": "심함"})["item"]
+    assert b["id"] == a["id"] and b["value"] == "심함" and b["confirm_status"] == "confirmed"
+    c = g.ok("POST", "/api/profile/items", 201, json={"for_user_id": s.user_id, "kind": "allergy", "key": "땅콩", "value": True})["item"]
+    assert c["id"] == a["id"] and c["value"] is None
+    items = [i for i in g.ok("GET", f"/api/profile?for_user_id={s.user_id}&kind=allergy")["items"] if i["key"] == "땅콩"]
+    assert len(items) == 1 and api.count("profile_items", "user_id = ? AND kind = 'allergy' AND key = '땅콩'", (s.user_id,)) == 1
+    assert api.count("profile_item_history", "item_id = ? AND action = 'update'", (a["id"],)) == 2       # 이력은 남는다
+    assert P.constraints(db, s.user_id)["allergies"] == ["땅콩"]
+    # LLM 이 같은 알레르기를 다시 말해도 확인 대기 줄을 또 만들지 않는다
+    with tx(db):
+        out = P.llm_propose(db, s.user_id, "allergy", "땅콩")
+    assert out["item"]["id"] == a["id"] and out["needs_confirmation"] is False
+
+
+def test_health_condition_key_is_condition_id(api):
+    u = api.general()
+    consent(api, u.user_id)
+    by_label = u.ok("POST", "/api/profile/items", 201, json={"kind": "health_condition", "key": "혈압이 높아요"})["item"]
+    assert by_label["key"] == "hypertension"                      # 이름으로 보내도 id 로 저장
+    by_id = u.ok("POST", "/api/profile/items", 201, json={"kind": "health_condition", "key": "Hypertension"})["item"]
+    assert by_id["id"] == by_label["id"]
+    r = u.post("/api/profile/items", json={"kind": "health_condition", "key": "모르는 병"})
+    assert r.status_code == 400 and err(r) == "invalid_item"

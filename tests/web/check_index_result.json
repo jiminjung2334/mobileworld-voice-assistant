@@ -62,12 +62,12 @@
   {
    "step": "보호자 로그인 → /guardian/",
    "ok": true,
-   "detail": "http://127.0.0.1:8650/guardian/"
+   "detail": "http://127.0.0.1:8661/guardian/"
   },
   {
    "step": "다른 역할 계정 → 그 역할 화면(/app/)",
    "ok": true,
-   "detail": "http://127.0.0.1:8650/app/"
+   "detail": "http://127.0.0.1:8661/app/"
   },
   {
    "step": "가입: 빈 칸 입력 오류",
@@ -77,7 +77,7 @@
   {
    "step": "가입 → /app/",
    "ok": true,
-   "detail": "http://127.0.0.1:8650/app/"
+   "detail": "http://127.0.0.1:8661/app/"
   },
   {
    "step": "틀린 가족 번호 → 안내 문구",
@@ -92,7 +92,7 @@
   {
    "step": "맞는 가족 번호 → /child/",
    "ok": true,
-   "detail": "http://127.0.0.1:8650/child/"
+   "detail": "http://127.0.0.1:8661/child/"
   },
   {
    "step": "데모 계정 목록",
@@ -102,7 +102,7 @@
   {
    "step": "데모 어르신으로 들어감 → /senior/",
    "ok": true,
-   "detail": "http://127.0.0.1:8650/senior/"
+   "detail": "http://127.0.0.1:8661/senior/"
   },
   {
    "step": "여러 역할 로그인 상태 → 이어서 하기 목록",
@@ -132,7 +132,7 @@
  ],
  "js_errors": [],
  "api_status": {
-  "401 GET /api/me": 42,
+  "401 GET /api/me": 45,
   "401 POST /api/auth/login": 1,
   "401 POST /api/auth/invite/redeem": 1
  }

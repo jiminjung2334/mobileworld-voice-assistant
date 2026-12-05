@@ -43,5 +43,6 @@
 - T032 | P3 | frontend-engineer | 음식점·운영자 화면 | DONE(새 주문 1.3초 반영 실측, 운영자 탭 10개 오류 0) | 1 | web/merchant, admin
 
 ## 5차 (2026-12-05) — 통합·검증·배포
-- T033 | P8 | backend-engineer | 통합 수정: 서버(연결·보안 S-02/S-06/S-07·통합 흐름 테스트) | DOING | 1 |
-- T034 | P8 | frontend-engineer | 통합 수정: 화면(사유 코드·음성 어르신 모드·만료 경고·푸터·폴링) | DOING | 1 |
+- T033 | P8 | backend-engineer | 통합 수정: 서버(연결·보안 S-02/S-06/S-07·통합 흐름 테스트) | DONE(434 통과·실패 0, 통합 흐름 6개) | 1 |
+- T034 | P8 | frontend-engineer | 통합 수정: 화면(사유 코드·음성 어르신 모드·만료 경고·푸터·폴링) | DONE(화면 점검 6개 + 통합 27단계 통과) | 1 |
+- T035 | P10 | devops(Manager 직접) | 공개 베타 배포(서버13 + 임시 터널) | DOING | 1 | deploy/run_beta.sh

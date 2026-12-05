@@ -45,6 +45,18 @@ def setting(conn, key: str):
     return json.loads(r[0]) if r else SETTING_DEFAULTS[key]
 
 
+def health_consent_state(conn, user_id: int) -> str:
+    """'granted' | 'withdrawn' | 'none' — 동의 판정은 privacy(소유: privacy-security-engineer)의 것을 쓴다(S-06)."""
+    from . import privacy
+    return privacy.consent_status(conn, user_id, "health_info")
+
+
+def require_health_consent(conn, user_id: int) -> None:
+    """민감 항목 저장 전. 없음 → 403 health_consent_required, 철회함 → 403 consent_withdrawn(FR-139)."""
+    from . import privacy
+    privacy.require_consent(conn, user_id, "health_info")
+
+
 def has_health_consent(conn, user_id: int) -> bool:
     r = conn.execute("""SELECT 1 FROM consents WHERE user_id = ? AND kind = 'health_info' AND granted = 1 AND withdrawn_at IS NULL
                         LIMIT 1""", (user_id,)).fetchone()
@@ -113,13 +125,18 @@ def get_profile(conn, actor, subject_user_id: int, *, kind: str | None = None) -
     """GET /api/profile. 권한 검사(require_view)는 부른 쪽에서 한다."""
     if kind is not None and kind not in KINDS:
         raise errors.bad_request("invalid_request", "없는 종류예요", fields={"kind": "없는 종류예요"})
+    state = health_consent_state(conn, subject_user_id)
+    if state == "withdrawn" and kind in SENSITIVE_KINDS:
+        require_health_consent(conn, subject_user_id)           # 403 consent_withdrawn (계약 17절, FR-139)
     now = clock.now_iso()
     rows = items_of(conn, subject_user_id, kind=kind)
     if kind is None:
         rows = [r for r in rows if r["kind"] not in MEMORY_KINDS]       # 대화 노트는 /api/memory 에서
+    if state == "withdrawn":
+        rows = [r for r in rows if not r["is_sensitive"]]            # 철회 뒤에는 건강 항목을 보여 주지 않는다(파기됨)
     return {"items": [serialize(r, now) for r in rows],
             "pending_confirmations": [serialize(r, now) for r in rows if r["confirm_status"] == "pending_confirmation"],
-            "consent": {"health_info": has_health_consent(conn, subject_user_id)}}
+            "consent": {"health_info": state == "granted", "health_info_state": state}}
 
 
 def constraints(conn, user_id: int) -> dict:
@@ -177,12 +194,18 @@ def validate(conn, kind: str, key: str, value):
         return key or clock.kst().strftime("%Y-%m-%d"), value.strip()
     if not key:
         raise _invalid("key", "이름을 넣어 주세요")
-    if value is None:
-        value = True
+    if value is True:
+        value = None            # "있음"은 항목이 있다는 것으로 충분하다. 화면에 'true' 가 보이지 않게 값은 비운다(null)
+    if isinstance(value, str):
+        value = value.strip() or None
     if kind in SENSITIVE_KINDS and value is False:
         raise _invalid("value", "지우려면 삭제를 눌러 주세요")
     if kind == "health_condition":
-        known = conn.execute("SELECT 1 FROM health_conditions WHERE id = ?", (key,)).fetchone()
+        # key 형식 = health_conditions.id(예: hypertension). 이름(예: '고혈압')이나 대소문자가 달라도 id 로 바꿔 저장한다.
+        hit = conn.execute("SELECT id FROM health_conditions WHERE id = ? OR lower(id) = lower(?) OR label = ?", (key, key, key)).fetchone()
+        if hit:
+            key = hit["id"]
+        known = hit
         lim = value.get("limits") if isinstance(value, dict) else None
         if lim is not None:
             if not isinstance(lim, dict) or not lim:
@@ -248,6 +271,29 @@ def _supersede_older(conn, new_row, *, actor_type: str, by_user_id: int | None) 
     return len(rows)
 
 
+def _active_same(conn, user_id: int, kind: str, key: str):
+    """같은 kind+key 로 지금 쓰이는(사람이 넣었거나 확정된) 항목. 있으면 새로 만들지 않고 이 줄을 갱신한다(중복 저장 방지)."""
+    return conn.execute(
+        """SELECT * FROM profile_items WHERE user_id = ? AND kind = ? AND key = ? AND deleted_at IS NULL
+           AND confirm_status IN ('confirmed','unconfirmed','self_corrected') ORDER BY id DESC LIMIT 1""",
+        (user_id, kind, key)).fetchone()
+
+
+def _refresh_same(conn, actor, row, value, *, source: str, actor_type: str) -> dict:
+    """같은 항목을 다시 저장 = 값·출처·확정 상태를 갱신(이력은 update 로 남는다). 응답 id 는 기존 id."""
+    before = _snap(row)
+    now = clock.now_iso()
+    conn.execute("""UPDATE profile_items SET value_json = ?, source = ?, confirm_status = 'confirmed', confirmed_by_user_id = ?,
+                    confirmed_at = ?, updated_at = ? WHERE id = ?""",
+                 (_check_json(value), source, actor.user_id, now, now, row["id"]))
+    new = _row(conn, row["id"])
+    _history(conn, new, "update", before=before, after=_snap(new), actor_type=actor_type, actor_user_id=actor.user_id)
+    _supersede_older(conn, new, actor_type=actor_type, by_user_id=actor.user_id)      # 반대편(좋아함↔싫어함)·옛 중복 정리
+    audit.audit(conn, "profile.item_update", actor_user_id=actor.user_id, target_type="user", target_id=row["user_id"],
+                detail={"item_id": row["id"], "kind": row["kind"], "same_key": True})
+    return serialize(new)
+
+
 def _notify_pending(conn, row) -> None:
     uids = [row["user_id"]] + access.guardians_of(conn, row["user_id"])
     events.emit(conn, "profile.confirmation_needed", user_ids=uids, payload={"item_id": row["id"], "kind": row["kind"]},
@@ -277,10 +323,14 @@ def is_memory_row(row) -> bool:
 def create_item(conn, actor, subject_user_id: int, kind: str, key: str, value) -> dict:
     """POST /api/profile/items. 쓰기 트랜잭션 안에서 부른다. 출처는 서버가 정한다."""
     key, value = validate(conn, kind, key, value)
-    if kind in SENSITIVE_KINDS and not has_health_consent(conn, subject_user_id):
-        raise errors.forbidden("health_consent_required", "건강 정보를 저장하려면 먼저 건강 정보 동의가 필요해요")
+    if kind in SENSITIVE_KINDS:
+        require_health_consent(conn, subject_user_id)
     at = _actor_type(actor, subject_user_id)
     source = "self_stated" if at == "self" else "guardian_entered"
+    if kind not in ("note", "recent_preference"):
+        same = _active_same(conn, subject_user_id, kind, key)
+        if same is not None:
+            return _refresh_same(conn, actor, same, value, source=source, actor_type=at)
     expires = None
     if kind == "recent_preference":
         expires = clock.after(timedelta(hours=setting(conn, "recent_preference_hours")))
@@ -391,8 +441,12 @@ def llm_propose(conn, user_id: int, kind: str, key: str, value=None, *, temporar
                 raise _invalid("key", "이름을 넣어 주세요")
         else:
             key, value = validate(conn, kind, key, value)
-        if not has_health_consent(conn, user_id):
-            raise errors.forbidden("health_consent_required", "건강 정보를 저장하려면 먼저 건강 정보 동의가 필요해요")
+        require_health_consent(conn, user_id)
+        if value is not False:
+            same = _active_same(conn, user_id, kind, key.strip())
+            if same is not None and _value(same) is not False:
+                # 이미 확정된 같은 알레르기·건강 항목: 중복 제안을 만들지 않는다
+                return {"item": serialize(same), "recent": None, "needs_confirmation": False, "superseded": 0}
         row = _insert(conn, user_id, kind, key.strip(), value, source="llm_inferred", status="pending_confirmation",
                       by_user_id=None, actor_type="llm", evidence=evidence)
         _notify_pending(conn, row)

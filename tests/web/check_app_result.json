@@ -274,17 +274,17 @@
   {
    "step": "주문 만들기 → 결제 또는 상태 화면",
    "ok": true,
-   "detail": "#/pay/ord_qgiPe3Aqk0nGLVOH"
+   "detail": "#/pay/ord_yAv11nEhOcKt5eTS"
   },
   {
    "step": "테스트 결제창 열림",
    "ok": true,
-   "detail": "http://127.0.0.1:8650/mockpg/checkout"
+   "detail": "http://127.0.0.1:8661/mockpg/checkout"
   },
   {
    "step": "결제 뒤 돌아옴",
    "ok": true,
-   "detail": "http://127.0.0.1:8650/app/#/order/ord_qgiPe3Aqk0nGLVOH"
+   "detail": "http://127.0.0.1:8661/app/#/order/ord_yAv11nEhOcKt5eTS"
   },
   {
    "step": "주문 상태 화면",

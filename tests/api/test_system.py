@@ -46,10 +46,21 @@ def test_error_shape_404_405_and_bad_json(client):
     assert (r.status_code, err(r)) == (400, "invalid_request") and "extra_field" in r.json()["error"]["fields"]
 
 
-def test_unimplemented_domains_are_404_not_fake(client):
-    """아직 만들지 않은 도메인은 가짜 응답 없이 404 다."""
-    for path in ("/api/restaurants", "/api/cart", "/api/orders", "/api/recommendations", "/api/payments/config"):
-        assert client.get(path).status_code == 404, path
+def test_implemented_domains_answer_401_or_200(client, app):
+    """모든 도메인이 구현됐다: 로그인 전에는 401(로그인 필요) 또는 공개 경로면 200. 가짜 404 없음."""
+    assert app.state.routers_failed == {}
+    for domain in ("catalog", "cart", "orders", "payments", "recommendations", "merchant", "admin",
+                   "delivery", "personalization", "privacy", "limits", "approvals", "voice"):
+        assert domain in app.state.routers_loaded, domain
+    public = ("/api/restaurants", "/api/categories", "/api/payments/config")
+    for path in public:
+        assert client.get(path).status_code == 200, path
+    need_login = ("/api/cart", "/api/orders", "/api/orders/active", "/api/recommendations", "/api/profile",
+                  "/api/approvals", "/api/merchant/restaurants", "/api/admin/orders", "/api/consents")
+    for path in need_login:
+        r = client.get(path)
+        assert (r.status_code, err(r)) == (401, "not_authenticated"), path
+    assert client.get("/api/nothing-here").status_code == 404
 
 
 def test_static_web_is_served_and_cannot_escape(client, settings):

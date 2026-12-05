@@ -716,3 +716,14 @@ a.bm-list-row:hover, button.bm-list-row:hover { background: var(--bm-c-surface-2
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
 }
+
+/* ───────────── 21. 법적 고지 푸터·세션 만료 경고 (T034) ───────────── */
+.bm-legal-foot { padding: var(--bm-space-6) var(--bm-page-pad) var(--bm-space-8); text-align: center; line-height: 1.7; overflow-wrap: anywhere; }
+.bm-legal-foot a { display: inline-flex; align-items: center; min-height: var(--bm-touch-min, 48px); padding: 0 6px; }
+/* 어르신·아이: 링크를 세로로 쌓고 사이 24px 이상(누르는 곳 간격 A 기준). 가운데점(·)은 숨긴다 */
+[data-mode="senior"] .bm-legal-foot, [data-mode="child"] .bm-legal-foot { display: flex; flex-direction: column; align-items: center; gap: 24px; }
+[data-mode="senior"] .bm-legal-foot__sep, [data-mode="child"] .bm-legal-foot__sep { display: none; }
+[data-mode="senior"] .bm-legal-foot a, [data-mode="child"] .bm-legal-foot a { min-height: 76px; min-width: 76px; justify-content: center; }
+[data-mode="senior"] .bm-legal-foot__note, [data-mode="child"] .bm-legal-foot__note { margin-bottom: 0; }
+.bm-legal-foot__note { display: block; margin-bottom: var(--bm-space-1); font-weight: 600; }
+.bm-session-warn { z-index: calc(var(--bm-z-toast) + 1); }

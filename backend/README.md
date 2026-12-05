@@ -105,18 +105,21 @@ def accept(order_id: str, body: AcceptIn, conn=Depends(deps.get_db), actor: Acto
 
 - 파일 하나 = 트랜잭션 하나. `BEGIN`/`COMMIT` 은 쓰지 않는다(실행기가 감싼다). 실패하면 그 파일은 통째로 취소되고 서버가 뜨지 않는다.
 - 적용된 파일은 고치지 않는다(새 번호로 더한다). 다른 담당의 표에 칸을 더해야 하면 `docs/agents/change_requests.md` 에 적고 그 표의 소유자와 맞춘다.
-- 번호 대역(서로 겹치지 않게)
+- 번호 대역(서로 겹치지 않게). 2차 개발(T021~T029) 지시서가 정한 실제 번호다(T033 에서 표를 실제에 맞춤). 같은 도메인의 다음 파일은 `011_`, `041_` 처럼 대역 안에서 잇는다.
 
-| 대역 | 담당 |
-|---|---|
-| 001–099 | backend-engineer (core, 가족, 주소, 카탈로그, 장바구니, 주문, 운영자) |
-| 100–199 | merchant-system-engineer |
-| 200–299 | payment-engineer (한도·승인·결제·환불·웹훅, 모의 PG 장부) |
-| 300–399 | delivery-integration-engineer |
-| 400–499 | personalization-engineer, memory-curator |
-| 500–599 | privacy-security-engineer |
-| 600–699 | voice-lead, speech-engineer |
-| 900–999 | devops-engineer, qa-tester |
+| 대역 | 담당·도메인 | 지금 있는 파일 |
+|---|---|---|
+| 000 | backend-engineer — 기반 스키마(`schema.sql` = `000_base`) | — |
+| 010–019 | backend-engineer — 주소·카탈로그·즐겨찾기·리뷰(T021) | 없음 |
+| 020–029 | backend-engineer — 장바구니·주문·아동 요청·쿠폰·문의(T022) | `020_orders_indexes.sql` |
+| 030–039 | merchant-system-engineer — 음식점 관리자(T024) | 없음 |
+| 040–049 | payment-engineer — 한도·승인·결제·환불·웹훅·모의 PG(T025) | `040_payments_mock_pg.sql` |
+| 050–059 | delivery-integration-engineer — 배달(T026) | `050_delivery_fail_reason.sql` |
+| 060–069 | personalization-engineer, memory-curator — 추천·개인화(T027) | `060_personalization_settings.sql` |
+| 070–079 | privacy-security-engineer — 개인정보(T028) | `070_privacy_retention.sql` |
+| 080–089 | voice-lead, speech-engineer — 음성(T029) | 없음 |
+| 090–099 | backend-engineer — 운영자(T023) | `090_admin_records.sql` |
+| 900–999 | devops-engineer, qa-tester | 없음 |
 
 ## 옛 자료 가져오기
 

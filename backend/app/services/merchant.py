@@ -714,7 +714,7 @@ def get_order(conn, actor, public_id: str) -> dict:
     return merchant_order_view(conn, require_order(conn, actor, public_id))
 
 
-def request_refund(order_id: int, *, reason: str, by_user_id: int | None) -> dict | None:
+def request_refund(order_id: int, *, reason: str, by_user_id: int | None, conn=None) -> dict | None:
     """결제 뒤 거절·취소를 커밋한 다음 부른다. 결제 모듈(payment-engineer)이 아직 없거나 실패하면
     주문에 refund_pending=1 이 남아 있으므로 결제 쪽 정리 작업이 이어받는다(여기서 던지지 않는다)."""
     try:
@@ -725,7 +725,7 @@ def request_refund(order_id: int, *, reason: str, by_user_id: int | None) -> dic
     if fn is None:
         return None
     try:
-        return fn(order_id, reason=reason, requested_by_user_id=by_user_id)
+        return fn(order_id, reason=reason, requested_by_user_id=by_user_id, conn=conn)
     except Exception as exc:          # 환불 요청 실패가 가게의 처리를 되돌리면 안 된다
         log.warning("환불 요청 실패 order=%s: %s", order_id, type(exc).__name__)
         return None
@@ -744,7 +744,7 @@ def _act(conn, actor, public_id: str, to: str, *, expect_from, reason_code=None,
 
 def _after(conn, actor, public_id: str, res: dict, refund_needed: bool, reason: str) -> dict:
     if refund_needed:
-        request_refund(res["order_id"], reason=reason, by_user_id=actor.user_id)
+        request_refund(res["order_id"], reason=reason, by_user_id=actor.user_id, conn=conn)
     return merchant_order_view(conn, require_order(conn, actor, public_id))
 
 
@@ -832,7 +832,7 @@ def resolve_cancel_request(conn, actor, public_id: str, approve: bool, note: str
         audit.audit(conn, "merchant.cancel_request_" + ("approved" if approve else "rejected"), actor_user_id=actor.user_id,
                     target_type="order", target_id=o["id"], detail={})
     if res and S.needs_refund(res["from"], "canceled"):
-        request_refund(res["order_id"], reason="cancel_request_approved", by_user_id=actor.user_id)
+        request_refund(res["order_id"], reason="cancel_request_approved", by_user_id=actor.user_id, conn=conn)
     return merchant_order_view(conn, require_order(conn, actor, public_id))
 
 
@@ -854,7 +854,7 @@ def auto_cancel_unaccepted(conn) -> int:
         except errors.ApiError:           # 그 사이 가게가 접수했거나 다른 요청이 먼저 바꿨다
             continue
     for oid in done:
-        request_refund(oid, reason="merchant_no_response", by_user_id=None)
+        request_refund(oid, reason="merchant_no_response", by_user_id=None, conn=conn)
     return len(done)
 
 

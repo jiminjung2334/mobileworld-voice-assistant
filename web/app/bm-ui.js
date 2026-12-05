@@ -297,15 +297,9 @@ export function applyUiCached() {
   } catch (e) { /* 없음 */ }
 }
 
-/* ───── 이벤트 폴링(계약 8절). 페이지를 연 뒤에 생긴 이벤트만 넘긴다 ───── */
+/* ───── 이벤트 폴링(계약 8절). 페이지를 연 뒤에 생긴 이벤트만 넘긴다 — BM.poll 의 skipBacklog(기본)가 처음에 last_id 만 받는다(T034) ───── */
 export function startEvents(onEvents) {
-  const since = Date.now() - 2000;
-  let first = true;
-  return BM.poll((evs) => {
-    const fresh = evs.filter((e) => !e.created_at || new Date(e.created_at).getTime() >= since);
-    if (first) { first = false; }
-    if (fresh.length) onEvents(fresh);
-  });
+  return BM.poll((evs) => { if (evs.length) onEvents(evs); });
 }
 
 /* 버튼마다 새 멱등키, 실패 후 같은 일을 다시 보낼 때는 같은 키(계약 1.4) */

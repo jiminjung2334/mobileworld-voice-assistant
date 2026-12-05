@@ -10,6 +10,9 @@
     ["inquiries", "문의"], ["accounts", "계정·가족"], ["logs", "기록·개인정보"], ["settings", "운영 설정"]];
   const ORDER_ST = [["", "모든 상태"], ["awaiting_approval", "승인 기다림"], ["awaiting_payment", "결제 기다림"], ["paid", "결제 완료(접수 전)"], ["accepted", "접수"], ["cooking", "조리 중"], ["ready", "준비 끝"],
     ["delivering", "배달 중"], ["delivered", "도착"], ["picked_up", "가져감"], ["approval_rejected", "승인 거절"], ["approval_expired", "승인 시간 지남"], ["payment_failed", "결제 실패"], ["canceled", "취소"], ["store_rejected", "가게 거절"]];
+  /* 운영자 취소 사유: 서버(admin_orders.CANCEL_REASONS) 기준 7개 */
+  const CANCEL_REASONS = [["customer_request", "고객 요청"], ["store_issue", "가게 사정"], ["delivery_issue", "배달 문제"], ["payment_issue", "결제 문제"], ["duplicate", "중복 주문"], ["test_cleanup", "테스트 정리"], ["etc", "그 밖의 이유"]];
+  const REASON_LABEL = Object.fromEntries(CANCEL_REASONS);
   const FAIL_ST = new Set(["approval_rejected", "approval_expired", "payment_failed", "canceled", "store_rejected"]);
   const ROLE = { general: "일반", senior: "어르신", child: "아동", guardian: "보호자", merchant: "가게", admin: "운영자" };
   const ROLE_BADGE = { senior: "role-senior", child: "role-child", guardian: "role-guardian" };
@@ -236,7 +239,7 @@
     let o;
     try { o = (await API("GET", "/api/admin/orders/" + encodeURIComponent(id))).order; } catch (e) { if (e.status !== 401) BM.toast(UI.errorText(e)); return; }
     const a = o.amounts || {};
-    const hist = (o.history || []).map((h) => `<li class="bm-timeline__item is-done"><span class="bm-timeline__dot"></span><div class="bm-timeline__main"><p class="bm-timeline__title">${esc(h.label || h.status)}${h.demo_auto ? " " + badge("데모 자동 진행", "demo") : ""}${FAIL_ST.has(h.status) ? " " + badge("실패·취소", "danger") : ""}</p><p class="bm-timeline__meta">${esc(UI.kstFull(h.at))} · ${esc(h.actor_type || "")}${h.reason_code ? " · 이유 " + esc(h.reason_code) : ""}</p></div></li>`).join("");
+    const hist = (o.history || []).map((h) => `<li class="bm-timeline__item is-done"><span class="bm-timeline__dot"></span><div class="bm-timeline__main"><p class="bm-timeline__title">${esc(h.label || h.status)}${h.demo_auto ? " " + badge("데모 자동 진행", "demo") : ""}${FAIL_ST.has(h.status) ? " " + badge("실패·취소", "danger") : ""}</p><p class="bm-timeline__meta">${esc(UI.kstFull(h.at))} · ${esc(h.actor_type || "")}${h.reason_code ? " · 이유 " + esc(REASON_LABEL[h.reason_code] || h.reason_code) : ""}</p></div></li>`).join("");
     const pay = o.payment;
     const cr = o.cancel_request && o.cancel_request.status === "pending";
     const canCancel = o.is_active || o.status === "paid";
@@ -245,7 +248,7 @@
         <div class="bm-summary__row bm-summary__row--total"><dt>합계(테스트 결제)</dt><dd>${esc(won(a.total_amount))}</dd></div></dl>
       <dl class="ui-kv"><dt>주문한 사람</dt><dd>${esc(o.user ? o.user.display_name : "—")}${o.ordered_by === "guardian" ? " (보호자 " + esc(o.placed_by ? o.placed_by.display_name : "") + " 가 대신)" : ""}</dd>
         <dt>받는 방법</dt><dd>${esc(o.fulfillment === "pickup" ? "포장" : "배달")}</dd><dt>결제</dt><dd>${pay ? esc(`${pay.status} · ${pay.provider || ""} · ${pay.id || ""}`) : "—"}</dd>
-        <dt>배달</dt><dd>${o.delivery ? esc(`${o.delivery.adapter === "test" ? "테스트 배달" : "가게 직접"} · ${o.delivery.status}`) : "—"}</dd>${o.cancel ? `<dt>취소</dt><dd>${esc((o.cancel.reason_code || "") + " " + (o.cancel.reason_text || ""))}</dd>` : ""}</dl>
+        <dt>배달</dt><dd>${o.delivery ? esc(`${o.delivery.adapter === "test" ? "테스트 배달" : "가게 직접"} · ${o.delivery.status}`) : "—"}</dd>${o.cancel ? `<dt>취소</dt><dd>${esc((REASON_LABEL[o.cancel.reason_code] || o.cancel.reason_code || "") + " " + (o.cancel.reason_text || ""))}</dd>` : ""}</dl>
       <h3 class="bm-h3">진행 기록</h3><ol class="bm-timeline">${hist || "<li>기록이 없어요</li>"}</ol>
       <div class="bm-actions bm-actions--row">${cr ? `<button type="button" class="bm-btn bm-btn--danger" data-x="cr-approve">취소 요청 승인</button><button type="button" class="bm-btn" data-x="cr-reject">취소 요청 거절</button>` : ""}
         ${canCancel ? `<button type="button" class="bm-btn bm-btn--danger" data-x="cancel">운영자 취소·환불</button>` : ""}
@@ -270,7 +273,7 @@
   async function adminCancel(o, after) {
     const key = BM.newKey();
     const r = await UI.sheet({ title: `주문 ${o.id} 을(를) 취소하고 환불할까요?`, role: "alertdialog", desc: `${(o.restaurant && o.restaurant.name) || ""} · ${won(o.amounts && o.amounts.total_amount)} (테스트 결제). 되돌릴 수 없어요.`,
-      body: `${UI.selectField("reason_code", "이유", [["delivery_failed", "배달할 수 없음"], ["store_issue", "가게 사정"], ["customer_request", "고객 요청"], ["payment_issue", "결제 문제"], ["etc", "그 밖의 이유"]], "etc")}${UI.field("note", "자세한 이유(꼭)", { type: "textarea" })}`,
+      body: `${UI.selectField("reason_code", "이유", CANCEL_REASONS, "etc")}${UI.field("note", "자세한 이유(꼭)", { type: "textarea" })}`,
       submit: { label: "취소·환불하기", kind: "bm-btn--danger-fill", run: (bx) => {
         const note = UI.val(bx, "note");
         if (!note) throw Object.assign(new Error("자세한 이유를 적어 주세요"), { fields: { note: "자세한 이유를 적어 주세요" } });

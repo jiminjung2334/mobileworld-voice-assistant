@@ -379,7 +379,7 @@
     if (!(await loadVoiceModule())) return voiceNotReady();
     openSheet(sheet("말로 하기", '<p class="bm-sheet__desc">들은 말은 확인한 뒤에만 주문으로 넘어가요.</p><div id="voice-host"></div>',
       '<button type="button" class="bm-btn bm-btn--block" data-act="sheet-close">닫기</button>'));
-    try { window.BMVoice.mount(document.getElementById("voice-host"), { slot: "senior" }); }
+    try { window.BMVoice.mount(document.getElementById("voice-host"), { slot: "senior", senior: true }); }
     catch (e) { closeSheet(); voiceNotReady(); }
   }
   window.addEventListener("bm:changed", () => { if ($host.hidden) render(true); });
@@ -517,7 +517,7 @@
   /* ── 실시간(이벤트 폴링, D05) ── */
   let refreshT = null;
   function onEvents(all) {
-    /* BM.poll 은 처음에 after=0 으로 지난 이벤트까지 받는다 → 화면을 연 뒤에 생긴 것만 반영한다 */
+    /* BM.poll 은 이제 처음에 last_id 만 받는다(skipBacklog, T034). 아래 거르기는 이중 안전장치로 남겨 둔다 */
     const evs = all.filter((ev) => !S.since || (ev.created_at || "") > S.since);
     if (!evs.length) return;
     let flashed = false;

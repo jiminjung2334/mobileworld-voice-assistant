@@ -155,7 +155,7 @@ def _after_commit_refund(conn, order_id: int, actor: Actor, reason: str) -> None
         log.warning("payments.request_full_refund 가 아직 없어 환불 요청을 건너뜀(주문 %s, refund_pending 유지)", o["public_id"])
         return
     try:
-        fn(order_id, reason=reason, requested_by_user_id=actor.user_id)
+        fn(order_id, reason=reason, requested_by_user_id=actor.user_id, conn=conn)
     except Exception as exc:          # 계약: 던지지 않는다. 던져도 취소는 이미 커밋됐다 — 운영자 화면에 refund_pending 으로 남는다
         log.error("환불 요청 실패(주문 %s): %s", o["public_id"], type(exc).__name__)
 

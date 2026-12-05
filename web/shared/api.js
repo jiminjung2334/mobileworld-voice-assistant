@@ -22,22 +22,27 @@
     return data;
   }
   const newKey = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2));
-  /* 이벤트 폴링: 화면이 안 보이면 멈춘다(계약 1.7, 8절) */
-  function poll(onEvents, { intervalMs = 3000, slot } = {}) {
-    let after = 0, timer = null, stopped = false;
+  /* 이벤트 폴링: 화면이 안 보이면 멈춘다(계약 1.7, 8절)
+   * skipBacklog(기본 true): 계약 8절 1단계처럼 처음에 after 없이 불러 last_id 만 받고, 화면을 연 뒤 생긴 이벤트만 넘긴다.
+   * after: 이어 받을 출발점을 직접 줄 때. skipBacklog:false 면 after=0 부터 지난 이벤트도 받는다(예전 동작). (T034) */
+  function poll(onEvents, { intervalMs = 3000, slot, skipBacklog = true, after: start } = {}) {
+    let after = start != null ? Number(start) : (skipBacklog ? null : 0), timer = null, stopped = false;
     async function tick() {
       if (stopped) return;
       if (document.hidden) { timer = setTimeout(tick, intervalMs); return; }
+      let again = false;
       try {
-        const r = await api("GET", "/api/events?after=" + after, undefined, { slot, noRedirect: true });
-        if (r) {
+        const first = after == null;
+        const r = await api("GET", first ? "/api/events" : "/api/events?after=" + after, undefined, { slot, noRedirect: true });
+        if (r && !stopped) {
           const evs = r.events || [];
-          if (r.next_after != null) after = r.next_after; else if (evs.length) after = evs[evs.length - 1].id;
+          if (r.last_id != null) after = r.last_id; else if (r.next_after != null) after = r.next_after; else if (evs.length) after = evs[evs.length - 1].id; else if (first) after = 0;
           if (r.poll_interval_ms) intervalMs = Math.min(5000, Math.max(3000, r.poll_interval_ms));
-          if (evs.length) onEvents(evs);
+          if (evs.length && !first) onEvents(evs);
+          again = !!r.has_more;
         }
       } catch (e) { /* 다음 차례에 다시 */ }
-      timer = setTimeout(tick, intervalMs);
+      if (!stopped) timer = setTimeout(tick, again ? 0 : intervalMs);
     }
     tick();
     return () => { stopped = true; clearTimeout(timer); };

@@ -19,7 +19,7 @@
 <main class="bm-page bm-page--phone" id="view" tabindex="-1">
   <div class="bm-loading" role="status"><span class="bm-spinner" aria-hidden="true"></span>불러오는 중이에요</div>
 </main>
-<footer class="bm-footer bm-caption">밥마중 시연 서비스 · <a class="bm-link" href="/app/#/legal">약관·처리방침</a> · <a class="bm-link" href="/app/#/credits">사진 출처</a></footer>
+<footer class="bm-footer bm-legal-foot bm-caption" data-legal-foot><span class="bm-legal-foot__note">테스트 결제·시연용 서비스예요. 실제 결제와 배달은 이루어지지 않아요.</span><a class="bm-link" href="/shared/legal/privacy.html">개인정보 처리방침</a><span class="bm-legal-foot__sep" aria-hidden="true"> · </span><a class="bm-link" href="/shared/legal/terms.html">이용약관</a><span class="bm-legal-foot__sep" aria-hidden="true"> · </span><a class="bm-link" href="/shared/legal/refund.html">환불 정책</a><span class="bm-legal-foot__sep" aria-hidden="true"> · </span><a class="bm-link" href="/app/#/credits">사진 출처</a></footer>
 <noscript><p class="bm-notice bm-notice--warning">이 화면은 자바스크립트가 켜져 있어야 동작해요.</p></noscript>
 <script type="module">
 /* X-01 시작(역할 고르기) · X-02 로그인·가입 · X-03 가족 번호 넣기 · 데모로 둘러보기 (T030, 계약 5절) */
@@ -193,12 +193,14 @@ function code(role) {
   document.title = "가족 번호 넣기 · 밥마중";
   const N = META.invite_code_digits || 8;
   let digits = "";
+  let retry = null;  /* 409 invite_wrong_slot: 번호는 소모되지 않았다 → 맞는 칸으로 같은 번호 다시 넣기 {role, code} (T034) */
   const draw = (msg, kind) => {
     paintKeep(html`<div class="bm-stack" data-mode="${role === "child" ? "child" : "senior"}">${back(role === "senior" ? "#/senior" : "#/")}
       <h1 class="bm-h1">${role === "child" ? "가족 번호를 눌러요" : "가족 번호 넣기"}</h1>
       <p class="bm-body">${role === "child" ? "엄마 아빠가 알려 준 번호예요." : `보호자에게 받은 ${N}자리 번호를 눌러 주세요.`}</p>
       <div class="bm-code bm-code--8" role="img" aria-label="가족 번호 ${N}자리 중 ${digits.length}자리 입력됨">${Array.from({ length: N }, (_, i) => html`<span class="bm-code__slot ${i < digits.length ? "is-filled" : i === digits.length ? "is-active" : ""}">${digits[i] || ""}</span>`)}</div>
       <p class="${kind === "err" ? "bm-error-text" : "bm-sub"}" role="status" id="code-msg">${msg || ""}</p>
+      ${retry ? html`<button type="button" class="bm-btn bm-btn--primary bm-btn--block" data-k="retry">${retry.role === "child" ? "아이 화면으로 같은 번호 넣기" : `${ROLE_NAME[retry.role] || retry.role} 화면으로 같은 번호 넣기`}</button>` : ""}
       <div class="bm-keypad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => html`<button type="button" class="bm-keypad__key" data-k="${n}">${n}</button>`)}
         <button type="button" class="bm-keypad__key bm-keypad__key--fn" data-k="clear">다 지우기</button><button type="button" class="bm-keypad__key" data-k="0">0</button>
         <button type="button" class="bm-keypad__key bm-keypad__key--fn" data-k="back">${icon("arrow-left")}<span class="bm-sr-only">하나 지우기</span><span aria-hidden="true">지우기</span></button></div>
@@ -210,7 +212,14 @@ function code(role) {
   view.onclick = async (e) => {
     const b = e.target.closest("[data-k]"); if (!b) return;
     const k = b.dataset.k;
-    if (/^\d$/.test(k)) { if (digits.length < N) digits += k; draw(); }
+    if (k === "retry" && retry) {
+      const want = retry; retry = null; view.onclick = null;
+      try {
+        const r = await api("POST", "/api/auth/invite/redeem", { code: want.code }, ROLE_SLOT[want.role]);
+        location.href = r.user.home_path; return;
+      } catch (er) { location.hash = "#/code/" + want.role; return; }
+    }
+    if (/^\d$/.test(k)) { retry = null; if (digits.length < N) digits += k; draw(); }
     else if (k === "back") { digits = digits.slice(0, -1); draw(); }
     else if (k === "clear") { digits = ""; draw(); }
     else if (k === "ok" && digits.length === N) {
@@ -225,6 +234,11 @@ function code(role) {
         view.onclick = null;
         location.href = r.user.home_path;
       } catch (er) {
+        if (er.code === "invite_wrong_slot" && er.member_role && ROLE_SLOT[er.member_role]) {
+          retry = { role: er.member_role, code: digits }; digits = "";
+          draw(`이 번호는 ${er.member_role === "child" ? "아이" : ROLE_NAME[er.member_role] || er.member_role} 번호예요. 번호는 그대로 쓸 수 있어요. 아래 버튼을 누르면 맞는 화면으로 들어가요.`, "err");
+          return;
+        }
         digits = "";
         draw(er.code === "invite_code_invalid" ? (role === "child" ? "번호가 맞지 않아요. 엄마 아빠에게 다시 물어봐요." : "번호가 맞지 않아요. 보호자에게 번호를 물어봐 주세요.")
           : er.code === "rate_limited" ? `여러 번 틀려서 잠시 막혔어요. ${Math.ceil((er.retry_after_sec || 600) / 60)}분 뒤에 다시 해 주세요.`

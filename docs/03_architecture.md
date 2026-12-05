@@ -221,7 +221,7 @@ POST /api/orders (Idempotency-Key)
 - 서버가 뜰 때 `core/db.migrate` 가 ① `schema.sql`(이름 `000_base`) ② `db/migrations/NNN_*.sql` 을 **이름 순서로, 아직 안 한 것만** 적용하고 `schema_migrations` 에 적는다.
 - 파일 하나 = 트랜잭션 하나. 중간에 실패하면 그 파일은 통째로 취소되고 서버가 뜨지 않는다. 나중에 낀 작은 번호도 적용된다(이름으로 관리).
 - 이미 적용한 파일을 고치면 경고가 나온다 → 개발 DB 는 지우고 다시 만들고, 운영 DB 는 새 번호를 더한다.
-- 번호 대역: 001–099 backend-engineer / 100–199 merchant / 200–299 payment / 300–399 delivery / 400–499 personalization·memory / 500–599 privacy / 600–699 voice / 900–999 devops·qa.
+- 번호 대역(T033 에서 실제에 맞춤, 자세한 표는 `backend/README.md`): 010·020·090 backend-engineer(카탈로그·주문·운영자) / 030 merchant / 040 payment / 050 delivery / 060 personalization·memory / 070 privacy / 080 voice / 900–999 devops·qa. 각 대역은 10개(예: 040–049).
 - **기존 데이터 보존**: 옮길 실제 사용자 데이터는 없다(분석 5.2 — DB 파일 없음, 배포 서버 `family.json` 은 비어 있음). 그래도 길은 만들어 두었다: `scripts/import_legacy.py` 가 (가) 시드 자료, (나) v5 SQLite, (다) 음성 서버 `family.json` 을 가져오고 두 번 돌려도 결과가 같다(테스트용 가짜 DB 로 검증). 가족 번호·세션·결제 표시값은 옮기지 않는다(이유는 스크립트 머리말). `legacy/` 와 실행 중인 8443 서버는 건드리지 않는다.
 - PostgreSQL 로 옮겨야 할 때를 대비해 SQL 은 표준에 가깝게 쓰고 DB 접근은 `core/db` 로 모았다(전환 조건은 `docs/research/deployment_options.md` 4절).
 

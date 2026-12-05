@@ -196,17 +196,28 @@ def test_invite_bruteforce_per_ip_is_429(api):
     assert r.status_code == 429
 
 
-def test_invite_global_limit_holds_even_when_ip_rotates(api):
-    """X-Forwarded-For 를 믿는 설정(터널 뒤)에서 공격자가 주소를 바꿔 가며 시도해도 서비스 전체 60회/10분에서 막힌다.
-    (발견 S-02: 그 대가로 공격자가 60회를 채우면 10분 동안 모든 가족의 정상 연결도 막힌다)"""
-    blocked_at = None
+def test_invite_rotating_ips_cannot_lock_out_every_family(api, db):
+    """S-02 수정: 서비스 전체 한도로 막지 않는다 — 공격자가 주소 70개로 70회 틀려도 진짜 가족의 연결은 된다.
+    대신 전체 실패가 한도(60회/10분)에 닿으면 운영자에게 admin.alert(invite_guessing)가 한 번 간다."""
+    a = api.admin()
     for i in range(70):
         r = api.anon(ip=f"198.51.100.{i}").post("/api/auth/invite/redeem", json={"code": f"{20000000 + i:08d}"})
-        if r.status_code == 429:
-            blocked_at = i
-            break
-        assert r.status_code == 401
-    assert blocked_at == 60
+        assert r.status_code == 401, i
+    fam = api.family(seniors=0)
+    m = fam.guardian.ok("POST", "/api/family/members", 201, json={"member_role": "senior", "display_name": "어르신"})["member"]
+    code = fam.guardian.ok("POST", f"/api/family/members/{m['id']}/invite", 201)["invite"]["code"]
+    api.anon(ip="192.0.2.200").ok("POST", "/api/auth/invite/redeem", json={"code": code})
+    alerts = [e for e in api.events(a, types=("admin.alert",)) if e["payload"].get("kind") == "invite_guessing"]
+    assert len(alerts) == 1 and alerts[0]["payload"]["failures"] == 60
+
+
+def test_forwarded_for_trusts_only_the_nearest_proxy_value(api):
+    """S-02 수정: 터널 뒤(BM_TRUST_PROXY_HEADERS=1)에서도 X-Forwarded-For 의 앞쪽(클라이언트가 적는 값)은 무시한다.
+    마지막 값(가장 가까운 프록시가 붙인 값)이 같으면 같은 접속으로 센다."""
+    c = api.anon()
+    res = [c.post("/api/auth/invite/redeem", json={"code": f"{40000000 + i:08d}"},
+                  headers={"X-Forwarded-For": f"10.9.9.{i}, 203.0.113.77"}).status_code for i in range(6)]
+    assert res == [401] * 5 + [429]
 
 
 def test_forwarded_for_ignored_when_not_trusted(settings, tmp_path):
@@ -404,7 +415,7 @@ def test_security_headers_on_api(client):
     assert r.headers["cache-control"] == "no-store"
 
 
-# ------------------------------------------------------------------ 9. 다른 담당 코드에서 찾은 문제(고치지 않고 재현만 — docs/09 S-05·S-06)
+# ------------------------------------------------------------------ 9. 찾은 문제의 회귀 테스트(docs/09 S-05·S-06 — T025·T033 에서 고침)
 def _pending_payment(api, db):
     u = api.general()
     rid = api.restaurant()
@@ -414,7 +425,6 @@ def _pending_payment(api, db):
     return o, db.execute("SELECT * FROM payments WHERE order_id = ?", (o["id"],)).fetchone()
 
 
-@pytest.mark.xfail(reason="S-05(payment-engineer): 결제 돌아오는 주소가 로그인 없이 주문번호만으로 결제를 취소시킨다", strict=False)
 def test_s05_anonymous_return_fail_cannot_cancel_someone_elses_payment(api, db, app):
     if not route_exists(app, "GET", "/api/payments/return/fail"):
         pytest.skip("결제 API 미등록")
@@ -424,7 +434,6 @@ def test_s05_anonymous_return_fail_cannot_cancel_someone_elses_payment(api, db, 
     assert db.execute("SELECT status FROM payments WHERE id = ?", (p["id"],)).fetchone()[0] == "pending"
 
 
-@pytest.mark.xfail(reason="S-06(personalization-engineer): 건강 정보 동의 철회 뒤 조회가 403 consent_withdrawn 이 아니라 200 빈 목록", strict=False)
 def test_s06_profile_read_after_health_withdraw_is_403(api, app):
     if not route_exists(app, "GET", "/api/profile"):
         pytest.skip("개인화 API 미등록")
@@ -432,4 +441,8 @@ def test_s06_profile_read_after_health_withdraw_is_403(api, app):
     u.ok("POST", "/api/consents", 201, json={"kind": "health_info", "granted": True})
     u.ok("POST", "/api/consents/health_info/withdraw")
     r = u.get("/api/profile?kind=allergy")
+    assert (r.status_code, err(r)) == (403, "consent_withdrawn")
+    whole = u.ok("GET", "/api/profile")                    # 전체 조회는 건강 항목 없이, 상태를 알려 준다
+    assert whole["consent"] == {"health_info": False, "health_info_state": "withdrawn"}
+    r = u.post("/api/profile/items", json={"kind": "allergy", "key": "땅콩"})
     assert (r.status_code, err(r)) == (403, "consent_withdrawn")

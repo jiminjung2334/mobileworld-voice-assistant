@@ -23,17 +23,20 @@ export async function bootShell(cfg) {
   const meta = await settle(BM.api("GET", "/api/meta", undefined, { noRedirect: true }));
   const testNotice = meta.ok ? meta.data.test_notice : "테스트 서비스예요. 실제 결제와 배달은 이루어지지 않아요.";
 
+  /* 모든 화면 공통 푸터: 처리방침·약관·환불 정책 + 시연용 안내(T034) */
+  const legalFoot = raw(`<footer class="bm-footer bm-legal-foot bm-caption" data-legal-foot><span class="bm-legal-foot__note">테스트 결제·시연용 서비스예요. 실제 결제와 배달은 이루어지지 않아요.</span><a class="bm-link" href="/shared/legal/privacy.html">개인정보 처리방침</a><span class="bm-legal-foot__sep" aria-hidden="true"> · </span><a class="bm-link" href="/shared/legal/terms.html">이용약관</a><span class="bm-legal-foot__sep" aria-hidden="true"> · </span><a class="bm-link" href="/shared/legal/refund.html">환불 정책</a><span class="bm-legal-foot__sep" aria-hidden="true"> · </span><a class="bm-link" href="#/credits">사진 출처</a><span class="bm-legal-foot__sep" aria-hidden="true"> · </span><a class="bm-link" href="/?stay=1">처음 화면</a></footer>`);
+
   let me;
   try { me = await BM.api("GET", "/api/me", undefined, { noRedirect: true }); }
   catch (err) {
     if (err.status === 401) { toLogin(cfg.role, err); return; }
-    root.innerHTML = String(html`<p class="bm-teststrip">${testNotice}</p><main class="bm-page">${empty("연결이 끊겼어요", errMsg(err), { label: "다시 해 보기", href: location.href })}</main>`);
+    root.innerHTML = String(html`<p class="bm-teststrip">${testNotice}</p><main class="bm-page">${empty("연결이 끊겼어요", errMsg(err), { label: "다시 해 보기", href: location.href })}</main>${legalFoot}`);
     return;
   }
   if (me.user.role !== cfg.role) {
     root.innerHTML = String(html`<p class="bm-teststrip">${testNotice}</p><main class="bm-page bm-page--phone"><div class="bm-state"><img class="bm-state__art" src="/shared/illust/error.svg" alt="" width="240" height="180">
       <h1 class="bm-state__title">이 화면은 ${cfg.role === "guardian" ? "보호자" : "일반 사용자"}용이에요</h1><p class="bm-state__desc">지금은 ${me.user.display_name}님(${me.user.role})으로 들어와 있어요.</p>
-      <a class="bm-btn bm-btn--primary" href="${me.user.home_path}">내 화면으로 가기</a><button type="button" class="bm-btn" id="sw-out">로그아웃하고 다시 들어가기</button></div></main>`);
+      <a class="bm-btn bm-btn--primary" href="${me.user.home_path}">내 화면으로 가기</a><button type="button" class="bm-btn" id="sw-out">로그아웃하고 다시 들어가기</button></div></main>${legalFoot}`);
     $("#sw-out").addEventListener("click", async () => { await settle(BM.api("POST", "/api/auth/logout")); location.href = `/?role=${cfg.role}&login=1`; });
     return;
   }
@@ -46,7 +49,7 @@ export async function bootShell(cfg) {
     <div id="proxybar"></div>
     <main class="bm-page" id="view" tabindex="-1"></main>
     <div class="bm-dock bm-dock--nav"><nav class="bm-bottom-nav" aria-label="주 메뉴" id="bottomnav"></nav></div>
-    <footer class="bm-footer bm-caption">밥마중 시연 서비스 · <a class="bm-link" href="#/legal">약관·처리방침</a> · <a class="bm-link" href="#/credits">사진 출처</a> · <a class="bm-link" href="/?stay=1">처음 화면</a></footer>
+    ${legalFoot}
   </div>`);
   const view = $("#view");
 

@@ -114,13 +114,13 @@ class ApprovalsService(Protocol):
 
 
 class PaymentsService(Protocol):
-    def after_order_created(self, order_id: int) -> PaymentNext:
-        """주문 트랜잭션을 **커밋한 뒤** 부른다(PG 호출은 트랜잭션 밖 — 결제 설계 I6). 스스로 연결·트랜잭션을 연다.
+    def after_order_created(self, order_id: int, *, conn=None) -> PaymentNext:
+        """주문 트랜잭션을 **커밋한 뒤** 부른다(PG 호출은 트랜잭션 밖 — 결제 설계 I6). 부르는 쪽은 conn= 으로 자기 연결(=DB 위치)을 넘긴다(T033).
         승인이 필요 없고 무인 결제가 되면 여기서 결제까지 끝내 주문을 paid 로 만든다."""
 
     def on_order_canceled(self, conn, order_id: int, *, by_user_id: int | None, reason: str) -> None:
         """주문을 취소하는 트랜잭션 안에서: 결제 전이면 진행 중 결제를 canceled, 한도 예약을 released 로."""
 
-    def request_full_refund(self, order_id: int, *, reason: str, requested_by_user_id: int | None) -> dict:
+    def request_full_refund(self, order_id: int, *, reason: str, requested_by_user_id: int | None, conn=None) -> dict:
         """결제가 끝난 주문이 취소·거절된 뒤(refund_pending=1), 커밋한 다음에 부른다. 전액 환불을 시작한다.
         돌려주는 값: {"refund_id", "status"}. 실패해도 예외로 주문 취소를 되돌리지 않는다(정리 작업이 이어받는다)."""

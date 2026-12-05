@@ -56,6 +56,12 @@ def test_demo_seed_contents(demo_app):
     assert [tuple(r) for r in conn.execute("SELECT sigungu, dong FROM service_areas ORDER BY id")] == [("성북구", "안암동"), ("성북구", "종암동"), ("동대문구", "제기동")]
     addr = conn.execute("SELECT * FROM addresses WHERE is_demo = 1").fetchall()
     assert len(addr) == 5 and all(a["dong"] == "안암동" and a["service_area_id"] and "데모 주소" in a["detail"] for a in addr)
+    # T033: 데모 메뉴 12개에 예시 사진(파일이 실제로 있음), 로그인 계정에 약관·개인정보 동의 기록(S-07)
+    assert [(m["image_path"], m["image_is_example"]) for m in menus] == [(f"/shared/img/sample_menus/{m['code']}.jpg", 1) for m in menus]
+    assert all((ROOT / "web" / m["image_path"].lstrip("/")).exists() for m in menus)
+    for login in ("demo", "demouser", "demostore"):
+        kinds = {r[0] for r in conn.execute("SELECT c.kind FROM consents c JOIN users u ON u.id = c.user_id WHERE u.login_id = ? AND c.granted = 1", (login,))}
+        assert {"terms", "privacy"} <= kinds, login
     conn.close()
 
 

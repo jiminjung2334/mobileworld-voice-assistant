@@ -9,6 +9,7 @@ from __future__ import annotations
 import csv
 import hashlib
 import json
+import re
 import logging
 from pathlib import Path
 
@@ -95,6 +96,9 @@ def ensure_admin(conn, st: Settings) -> int | None:
 
 
 # ---------------------------------------------------------------- 데모 음식점(옛 메뉴 12개)
+DEMO_MENU_IMAGE_DIR = "/shared/img/sample_menus"
+
+
 def import_demo_restaurant(conn, st: Settings) -> int | None:
     mp, np_ = st.legacy_data_dir / "menus.json", st.legacy_data_dir / "nutrition.json"
     if not mp.exists():
@@ -136,6 +140,11 @@ def import_demo_restaurant(conn, st: Settings) -> int | None:
                 """INSERT INTO menus(category_id, name, description, price, food_category, tags_json, allergens_json, allergen_status,
                                      is_available, sort_order, updated_at, restaurant_id, code, created_at)
                    VALUES (?,?,?,?,?,?,?,'declared',?,?,?,?,?,?)""", vals + (rid, m["id"], now)).lastrowid
+        if re.fullmatch(r"m\d{2}", str(m["id"])):
+            # 데모 메뉴 사진(web/shared/img/sample_menus, 출처·라이선스는 credits.json). 실제 그 메뉴 사진이 아닌 '예시 사진'이다.
+            # 가게가 사진을 바꿨으면(image_path 가 있으면) 덮어쓰지 않는다.
+            conn.execute("UPDATE menus SET image_path = ?, image_is_example = 1 WHERE id = ? AND image_path IS NULL",
+                         (f"{DEMO_MENU_IMAGE_DIR}/{m['id']}.jpg", mid))
         n = nutrition.get(m["id"])
         if n:
             conf = n.get("confidence") if n.get("confidence") in ("verified", "medium", "low", "none") else "none"
@@ -289,6 +298,14 @@ def put_profile_item(conn, user_id: int, kind: str, key: str, value, *, source: 
     return True
 
 
+def _demo_required_consents(conn, st: Settings, uid: int) -> None:
+    now = clock.now_iso()
+    for kind, ver in (("terms", st.terms_version), ("privacy", st.privacy_version)):
+        if not conn.execute("SELECT 1 FROM consents WHERE user_id = ? AND kind = ?", (uid, kind)).fetchone():
+            conn.execute("INSERT INTO consents(user_id, kind, version, granted, given_by_user_id, created_at) VALUES (?,?,?,1,?,?)",
+                         (uid, kind, ver, uid, now))
+
+
 def seed_demo_accounts(conn, st: Settings, restaurant_id: int | None) -> dict:
     """데모 가족(보호자 1 + 어르신 1 + 아이 2), 일반 사용자, 데모 가게 사장님. 모두 지어낸 이름·주소다(is_demo=1).
     데모 운영자(demoadmin)는 BM_DEMO_ADMIN=1 일 때만 만든다 — 진짜 운영자 계정과는 별개다."""
@@ -306,6 +323,9 @@ def seed_demo_accounts(conn, st: Settings, restaurant_id: int | None) -> dict:
     merchant = _demo_user(conn, st, login_id="demostore", role="merchant", name="데모 식당 사장님")
     for uid in (g, senior, kid1, kid2, general):
         _demo_address(conn, uid, g if uid in (senior, kid1, kid2) else uid, area)
+    # S-07: 가입한 계정처럼 로그인 계정(보호자·일반·사장님)에 약관·개인정보 필수 동의 기록을 남긴다(데모 시드가 대신 넣었다는 뜻).
+    for uid in (g, general, merchant):
+        _demo_required_consents(conn, st, uid)
     if restaurant_id:
         conn.execute("INSERT OR IGNORE INTO restaurant_staff(restaurant_id, user_id, staff_role, created_at) VALUES (?,?, 'owner', ?)",
                      (restaurant_id, merchant, clock.now_iso()))
@@ -319,9 +339,10 @@ def seed_demo_accounts(conn, st: Settings, restaurant_id: int | None) -> dict:
         for kind, key_list in (("allergy", s.get("allergies")), ("required_tag", s.get("requiredTags")),
                                ("category_pref", s.get("preferredCategories")), ("tag_pref", s.get("preferredTags"))):
             for k in key_list or []:
-                put_profile_item(conn, senior, kind, k, True, source="guardian_entered", confirm_status="confirmed", by_user_id=g)
+                put_profile_item(conn, senior, kind, k, None, source="guardian_entered", confirm_status="confirmed", by_user_id=g)
     if st.demo_admin:
         demo["admin"] = _demo_user(conn, st, login_id="demoadmin", role="admin", name="데모 운영자")
+        _demo_required_consents(conn, st, demo["admin"])
     demo.update(guardian=g, family=fid, senior=senior, child_lower=kid1, child_preschool=kid2, general=general, merchant=merchant,
                 restaurant=restaurant_id)
     return demo

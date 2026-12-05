@@ -1,9 +1,10 @@
 # 03. 밥마중 플랫폼(v6) API 계약
 
-- 작업: T016 · 소유: **backend-engineer**(이 문서는 소유자만 고친다. 바꿀 것은 `docs/agents/change_requests.md` 에 한 줄) · 작성일: 2026-12-04 · 버전 0.2
+- 작업: T016 · 소유: **backend-engineer**(이 문서는 소유자만 고친다. 바꿀 것은 `docs/agents/change_requests.md` 에 한 줄) · 작성일: 2026-12-04 · 버전 0.3(T033 통합 수정 2026-12-05: 모든 절 구현, 변경 요청 반영 — 절마다 "T033 반영" 줄)
 - 반영한 결정: D05·D09~D13, **D16~D28**(취소 규칙, 한도 기본값, 세션 길이, 서비스 지역, candidate 공개, 공유 범위 설정 없음, 화면 역할 분리). 요구사항 번호는 `docs/01_product_requirements.md`(FR-001~165).
 - 화면 담당은 이 문서만 보고 만든다. 구조·권한 표·상태 기계는 `docs/03_architecture.md`, 표 구조는 `backend/app/db/schema.sql`.
 - 상태 표시: **[구현]** 지금 서버에 있고 테스트가 있다 / **[계약]** 모양만 정했다. 담당자가 만들기 전에는 **404** 다(가짜 응답 없음).
+  2026-12-05(T033) 기준 4~19절 모두 [구현]이다. 절 제목의 [계약] 표시는 처음 정한 기록으로 두고 아래 표가 지금 상태다.
   [계약] 인 절은 담당자가 구현하면서 칸을 더할 수 있다(이름을 바꾸거나 빼려면 변경 요청).
 - 개발 중 자동 문서: 서버를 띄우고 `/api/docs`(운영 환경에서는 꺼짐). 이 문서와 다르면 **이 문서가 기준**이고, 다른 점은 버그로 고친다.
 
@@ -14,17 +15,17 @@
 | 6 | 가족·구성원·초대 번호·연결 동의 | backend-engineer | [구현] |
 | 7 | 화면 설정 | backend-engineer | [구현] |
 | 8 | 이벤트·알림·도움 요청 | backend-engineer | [구현] |
-| 9 | 주소·서비스 지역 | backend-engineer | [계약] |
-| 10 | 음식점·메뉴·검색·즐겨찾기·리뷰 (catalog) | backend-engineer | [계약] |
-| 11 | 장바구니·주문·아동 요청·쿠폰·문의 (cart, orders) | backend-engineer | [계약] |
-| 12 | 음식점 관리자 (merchant) | merchant-system-engineer | [계약] |
-| 13 | 한도·승인 (limits, approvals) | payment-engineer | [계약] |
-| 14 | 결제·환불·웹훅 (payments) | payment-engineer | [계약] |
-| 15 | 배달 (delivery) | delivery-integration-engineer | [계약] |
-| 16 | 추천·개인화 항목·메모리 (personalization, memory) | personalization-engineer, memory-curator | [계약] |
-| 17 | 개인정보 (privacy) | privacy-security-engineer | [계약] |
-| 18 | 음성 (voice) | voice-lead, speech-engineer | [계약] |
-| 19 | 운영자 (admin) | backend-engineer | [계약] |
+| 9 | 주소·서비스 지역 | backend-engineer | [구현] |
+| 10 | 음식점·메뉴·검색·즐겨찾기·리뷰 (catalog) | backend-engineer | [구현] |
+| 11 | 장바구니·주문·아동 요청·쿠폰·문의 (cart, orders) | backend-engineer | [구현] |
+| 12 | 음식점 관리자 (merchant) | merchant-system-engineer | [구현] |
+| 13 | 한도·승인 (limits, approvals) | payment-engineer | [구현] |
+| 14 | 결제·환불·웹훅 (payments) | payment-engineer | [구현] |
+| 15 | 배달 (delivery) | delivery-integration-engineer | [구현] |
+| 16 | 추천·개인화 항목·메모리 (personalization, memory) | personalization-engineer, memory-curator | [구현] |
+| 17 | 개인정보 (privacy) | privacy-security-engineer | [구현] |
+| 18 | 음성 (voice) | voice-lead, speech-engineer | [구현] |
+| 19 | 운영자 (admin) | backend-engineer | [구현] |
 
 ---
 
@@ -200,9 +201,9 @@ HTTP 가 아니라 파이썬 함수다. 자료형은 `backend/app/core/contracts
 | `limits.allowed_menu_ids(conn, user_id, restaurant_id=None)` | 아동 메뉴 목록, 추천 | | 허용 메뉴 id 집합 또는 `None`(제한 없음) | — |
 | `approvals.create_for_order(conn, draft, decision)` | 같은 트랜잭션, `decision.requires_approval` 일 때 | | 승인 요청 공개 id(`apr_…`). 보호자에게 `approval.requested` 이벤트 | — |
 | `approvals.cancel_for_order(conn, order_id, *, reason)` | 주문 취소 트랜잭션 안 | | 없음(대기 중 승인을 `canceled` 로) | — |
-| `payments.after_order_created(order_id)` | 주문 트랜잭션을 **커밋한 뒤**(트랜잭션 밖, 스스로 연결을 연다) | | `PaymentNext{next_action, payment_id?, approval_id?}` | 던지지 않는다(실패는 결제 상태로) |
+| `payments.after_order_created(order_id, *, conn=None)` | 주문 트랜잭션을 **커밋한 뒤**(트랜잭션 밖). 부르는 쪽은 `conn=` 으로 자기 연결을 넘긴다(DB 위치를 알리려고 — T033). 안 넘기면 같은 프로세스에서 마지막으로 본 DB | | `PaymentNext{next_action, payment_id?, approval_id?}` | 던지지 않는다(실패는 결제 상태로) |
 | `payments.on_order_canceled(conn, order_id, *, by_user_id, reason)` | 주문 취소 트랜잭션 안 | | 없음(결제 전이면 진행 중 결제 `canceled`, 예약 `released`) | — |
-| `payments.request_full_refund(order_id, *, reason, requested_by_user_id)` | 결제 후 취소·거절을 **커밋한 뒤** | | `{refund_id, status}` | 던지지 않는다(정리 작업이 이어받는다) |
+| `payments.request_full_refund(order_id, *, reason, requested_by_user_id, conn=None)` | 결제 후 취소·거절을 **커밋한 뒤**. 주문·가게·운영자 쪽은 모두 `conn=` 을 넘긴다(T033) | | `{refund_id, status}` | 던지지 않는다(정리 작업이 이어받는다) |
 
 `OrderDraft` `{order_id, public_id, user_id(먹을 사람 — 한도 기준), placed_by_user_id, ordered_by, family_id?, restaurant_id, menu_ids, total_amount, snapshot_hash, via}`
 
@@ -238,6 +239,7 @@ get_order(conn, order_id) / get_order_by_public_id(conn, "ord_…") / history(co
 - 부른 쪽 트랜잭션에 얹힌다(없으면 스스로 연다). 하는 일: 상태 변경 + `order_status_history` + 이벤트(`order.status_changed`) + 결제 후 취소·거절이면 `refund_pending=1`.
 - 예외: 404(주문 없음), 409 `invalid_transition`, 400 `invalid_prep_minutes`(1~180분).
 - **주문 상태를 `UPDATE orders SET status` 로 직접 바꾸지 않는다.** (기록·이벤트·환불 표시가 빠진다)
+- (T033) `canceled`·`store_rejected` 로 바뀌면 `transition` 이 같은 트랜잭션 안에서 `delivery.on_order_canceled`(진행 중 테스트 배달 취소)와 `recommendations.record_order_feedback(..., "canceled")` 를 부른다 — 누가 취소하든 한 곳에서. 주문을 넣을 때는 `orders.insert_order` 가 `"ordered"` 를 남긴다. 아동 주문은 추천 기록을 남기지 않는다.
 
 ### 3.3 그 밖의 공용 함수 [구현]
 
@@ -258,7 +260,7 @@ get_order(conn, order_id) / get_order_by_public_id(conn, "ord_…") / history(co
 | `seed.register_demo_seeder(fn)` | 자기 도메인의 데모 데이터를 더할 때. `fn(conn, st, ctx)` — `ctx` 에 데모 사용자·가족·음식점 id |
 | `domain.money.totals / snapshot_hash`, `domain.safety.allergy_check`, `domain.order_state.*`, `domain.rules.*` | 금액·주문 해시, 알레르기 판정, 상태 표·문구, 옛 규칙(추천 필터·점수·조사) |
 
-두 단계 확인(준비 → 확인 → 실행): `action_confirmations` 표를 쓰는 `services/confirmations.py`(backend-engineer, 주문과 함께 [계약]) — `prepare(conn, user_id, kind, payload, state_hash, via) -> token`, `consume(conn, user_id, token, kind) -> payload`(한 번만, 120초, 그 사이 상태가 바뀌었으면 거절). 음성의 주문·취소·설정 변경·승인 응답이 쓴다.
+두 단계 확인(준비 → 확인 → 실행): `action_confirmations` 표. **지금 구현은 `backend/app/voice/confirmations.py`(소유: voice-lead, T033 에서 확정)** — `prepare(conn, user_id, kind, payload, state_hash, via) -> token`, `consume(conn, user_id, token, kind, state_hash=None) -> payload`(한 번만, 120초, `state_hash` 가 달라졌으면 거절). 음성의 주문·취소·설정 변경·승인 응답이 쓴다. 화면 쪽에서 쓸 일이 생기면 `services/confirmations.py` 로 옮긴다(음성 쪽은 그 파일이 있으면 자동으로 그것을 쓴다).
 
 ---
 
@@ -282,7 +284,7 @@ get_order(conn, order_id) / get_order_by_public_id(conn, "ord_…") / history(co
 | `GET /api/auth/sessions` | 로그인 | — | `{sessions: [Session]}` | |
 | `DELETE /api/auth/sessions/{id}` | 로그인 | — | `{ok}` 그 기기 로그아웃 | 404(내 것이 아님) |
 | `POST /api/auth/password` | 비밀번호가 있는 계정 | `{current_password, new_password}` | `{ok, revoked_other_sessions}` 다른 기기는 모두 로그아웃 | 400 `wrong_password` / `invalid_password`, 403 `no_password_account` |
-| `POST /api/auth/invite/redeem` | 누구나(어르신·아이 기기) | `{code}` 숫자 8자리(띄어쓰기 허용) | **Me** + `family_link: FamilyLink` + 쿠키(기기 세션) | 400 `invite_code_format`, 401 `invite_code_invalid`(틀림·만료·이미 씀을 구분하지 않음), 429 `rate_limited` |
+| `POST /api/auth/invite/redeem` | 누구나(어르신·아이 기기) | `{code}` 숫자 8자리(띄어쓰기 허용). 헤더 `X-BM-Slot` 권장 | **Me** + `family_link: FamilyLink` + 쿠키(기기 세션). 쿠키 칸(slot)은 요청한 slot — 번호가 가리키는 구성원의 역할(`senior`/`child`)과 같아야 한다 | 400 `invite_code_format`, 401 `invite_code_invalid`(틀림·만료·이미 씀을 구분하지 않음), **409 `invite_wrong_slot`**(slot 이 구성원 역할과 다름 — 번호는 쓰지 않고 남는다. `error.member_role` 로 맞는 화면을 알려 준다. T033), 429 `rate_limited` |
 | `GET /api/auth/demo-accounts` | 누구나 | — | `{accounts: [{user_id, role, display_name, child_age_band?, home_path}], notice}` | 404(데모 로그인이 꺼져 있을 때) |
 | `POST /api/auth/demo-login` | 누구나 | `{user_id}` | **Me** + 쿠키(`session.kind="demo"`, 12시간 안 쓰면·24시간 지나면 끝) | 404(꺼져 있음 / 데모 계정 아님 / 운영자 데모가 꺼져 있음) |
 | `GET /api/me` | 로그인 | — | **Me** | 401 |
@@ -291,10 +293,11 @@ get_order(conn, order_id) / get_order_by_public_id(conn, "ord_…") / history(co
 - 가입 규칙: 아이디는 영어 소문자·숫자 4~20자(대문자는 소문자로 바꿔 받음), 비밀번호 8자 이상·아이디와 다르게, 약관·개인정보 동의 둘 다 필요(동의 시각·문서 버전 저장 — PR-10).
 - **가입할 수 없는 역할**: 아동(보호자가 6절로 만든다), 음식점(12절 입점 신청), 운영자(서버 환경 변수로만).
 - 로그인 시도 제한: 10분 안에 같은 아이디+접속 주소 5회 / 같은 아이디 20회 / 같은 접속 주소 30회 실패 → 429. 풀릴 때까지 남은 초는 `retry_after_sec`.
-- 초대 번호 시도 제한: 접속 주소당 5회/10분, 서비스 전체 60회/10분 실패 → 429.
+- 초대 번호 시도 제한(T033, 보안 S-02): 접속 주소당 5회/10분 실패 → 429. **서비스 전체로는 막지 않는다**(막으면 공격자가 모든 가족의 연결을 막을 수 있다). 대신 전체 실패가 10분에 60회에 닿으면 운영자에게 `admin.alert`(`payload.kind: "invite_guessing"`)를 한 번 보낸다. 번호는 8자리·15분·1회용.
+- 접속 주소: `BM_TRUST_PROXY_HEADERS=1`(터널 뒤)일 때만 `CF-Connecting-IP`, 없으면 `X-Forwarded-For` 의 **마지막 값**(가장 가까운 프록시가 붙인 값)을 쓴다. 앞쪽 값(클라이언트가 적는 값)은 믿지 않는다. 꺼져 있으면 실제 접속 주소.
 - 어르신 화면의 가입 고지: 공개 베타는 데모·합성 데이터만(PR-01). 화면에 "시연용이에요. 실제 정보를 넣지 마세요"를 보인다.
 - 세션 유지 시간(D19, 환경 변수로 바꿀 수 있음): 어르신·아이 기기 **30일**(쓸 때마다 다시 30일. 보호자가 언제든 끊을 수 있고, 계속 써도 365일 뒤에는 번호를 다시 받는다) / 보호자·일반 **14일** / 음식점·운영자 **12시간**.
-- 데모 계정(`BM_DEMO_SEED=1`): 보호자 `demo`, 일반 `demouser`, 데모 가게 `demostore`(비밀번호는 `backend/README.md`). 어르신·아이 데모 계정은 비밀번호가 없어 `demo-login` 또는 초대 번호로 들어간다.
+- 데모 계정(`BM_DEMO_SEED=1`): 보호자 `demo`, 일반 `demouser`, 데모 가게 `demostore`(비밀번호는 `backend/README.md`). 이 로그인 계정들(과 켜졌을 때 `demoadmin`)에는 가입한 계정처럼 약관·개인정보 동의 기록이 시드로 들어간다(T033, 보안 S-07). 어르신·아이 데모 계정은 비밀번호가 없어 `demo-login` 또는 초대 번호로 들어간다.
 - "데모로 둘러보기"(FR-010): `BM_DEMO_LOGIN` 이 꺼져 있으면 `demo-accounts`·`demo-login` 은 404. 켜면 보호자·어르신·아이·일반·음식점 데모 계정으로 들어간다. **운영자 데모**(`demoadmin`)는 `BM_DEMO_ADMIN=1` 을 따로 켰을 때만 있다 — 공개 배포에서 켜면 누구나 운영자 화면에 들어오므로 기본은 꺼짐(열린 결정 9). 진짜 운영자 계정으로는 이 길로 들어올 수 없다.
 
 ---
@@ -415,6 +418,12 @@ get_order(conn, order_id) / get_order_by_public_id(conn, "ord_…") / history(co
 - 값이 비어 있으면(`null`) "확인된 정보가 없어요"로 보인다. 가격·영업시간은 조사 시점(`verified_date`) 값이라고 알린다.
 - 리뷰는 배달·포장이 끝난 **실제 주문 1건에 1개**. 주문이 없는 가게에는 리뷰도 평점도 없다(`rating: null`). 데모 가게의 리뷰는 `is_demo: true` 로 표시.
 
+T033 반영(변경 요청 T021)
+- `GET /api/menus/{id}` 는 로그인 전에도 된다(가게 상세가 이미 메뉴를 공개하므로).
+- Review.`author_name` 은 첫 글자만 보이게 가린다. `order_id` 는 `mine` 일 때만, 그 밖은 null. 리뷰를 쓰면 가게에 `review.created` 이벤트.
+- `orderable` 판정: 건강 기준은 수치가 `over` 일 때만 막고, 수치를 모르면(`unknown`) `health_check` 로 알린다. 아동의 허용 음식 = 보호자가 고른 `limit_allowed_menus` 줄(모드와 무관).
+- 데모 가게 메뉴 12개에는 예시 사진이 있다: `image_url: "/shared/img/sample_menus/m01.jpg"…"m12.jpg"`, `image_is_example: true`(그 메뉴의 실제 사진이 아님 — 화면은 "예시 사진"이라고 표시. 출처·라이선스는 `web/shared/img/sample_menus/credits.json`).
+
 ---
 
 ## 11. 장바구니·주문·아동 요청·쿠폰·문의 [계약] — backend-engineer
@@ -494,6 +503,16 @@ get_order(conn, order_id) / get_order_by_public_id(conn, "ord_…") / history(co
 | `GET /api/inquiries` | 같음 | `?limit=&before=` | `{inquiries: [Inquiry(메시지 없이)], has_more}` | |
 | `GET /api/inquiries/{id}` | 쓴 사람 | — | `{inquiry}` | 404 |
 | `POST /api/inquiries/{id}/messages` | 쓴 사람 | `{body}` | 201 `{inquiry}` | 409 `inquiry_closed` |
+
+T033 반영(변경 요청 T022)
+- `Cart.checks.warnings[]`: 막지 않는 경고. 지금은 `allergy_unknown` — 일반 사용자·보호자 본인은 주문할 때 `acknowledge_unknown_allergy: true` 로 통과(어르신·아동은 막힘).
+- `problems[].code` 추가: `option_invalid`, `coupon_not_applicable`, `amount_invalid`(할인 뒤 0원).
+- 결제 접점 모듈을 불러올 수 없으면 `POST /api/orders`·아동 요청이 `503 payment_unavailable`.
+- 아동 요청 오류에는 `message_key` 가 붙는다. 알레르기·건강·가격 문제는 아이에게 `menu_not_allowed`(열쇠 `sold_out`)로 보인다. 아동 허용 음식 = `limits.allowed_menu_ids`, 모드 'all' 이면 `limit_allowed_menus` 줄.
+- 건강 조건은 수치 `over` 만 주문을 막는다(`unknown`·`missing_tag` 는 추천 단계에서 거른다).
+- 아동 요청의 받는 곳: 아이의 기본 주소(서비스 지역)로 배달, 없으면 포장.
+- 취소 요청은 주문당 한 번(거절된 뒤 다시 요청하면 409 `cancel_already_requested`). 취소 요청은 가게(`restaurant_id`)에도 `order.cancel_requested`(알림)로 간다.
+- 새 이벤트: `order.cancel_requested`, `order.acknowledged`, `inquiry.created`, `inquiry.message`.
 
 ---
 
@@ -586,7 +605,13 @@ get_order(conn, order_id) / get_order_by_public_id(conn, "ord_…") / history(co
 - 카드번호·유효기간·보안코드 입력 칸은 어디에도 없다. `method_label` 은 "카드" 같은 글자뿐이다.
 - 결제 완료 주소는 로그인 쿠키가 없어도 DB 대조가 맞으면 승인까지 진행한다(PG 의 10분 제한) — privacy-security-engineer 검토 대상.
 - 화면 문구 열쇠: `payment.declined`(결제가 안 됐어요) `payment.expired`(시간이 지나서 다시 해야 해요) `payment.checking`(결제를 확인하고 있어요) `payment.unavailable`(지금은 결제할 수 없어요).
-- 모의 PG 의 "PG 쪽 장부" 표(`mock_pg_*`)는 payment-engineer 가 자기 마이그레이션(200번대)으로 더한다.
+- 모의 PG 의 "PG 쪽 장부" 표(`mock_pg_*`)는 payment-engineer 가 자기 마이그레이션(040번대 — `040_payments_mock_pg.sql`)으로 더했다.
+
+T033 반영(변경 요청 T025, 13·14절)
+- `PUT /api/family/members/{id}/stored-method` 선택 칸 `test_token`(모의 PG 테스트 결제수단 고르기 — 카드 정보가 아니다).
+- 한도 막힘(LimitBlocked) 오류 응답에 `message_key`(아동 문구 열쇠). Payment 에 `expires_at`, `failure`(보호자·운영자만 보임).
+- 열린 결정 1 확정: 한도를 정하지 않은 어르신 = 금액 한도 없음. 단 무인 결제 동의가 없으면 `payment_request` 로 보호자 결제 승인을 거친다.
+- 결제 마이그레이션은 `040_payments_mock_pg.sql`(번호 대역은 `backend/README.md`).
 
 ---
 
@@ -605,6 +630,13 @@ get_order(conn, order_id) / get_order_by_public_id(conn, "ord_…") / history(co
 - **데모 자동 진행**: demo 가게의 `demo_auto_progress` 가 켜져 있을 때만, 주기 작업이 `domain.order_state.DEMO_AUTO_PLAN`(결제 뒤 0·10·20·30초)대로 `transition(actor_type="demo_auto")` 을 부른다. 기록과 화면에 표시된다. 그 밖의 가게는 시간으로 넘어가지 않는다.
 - 배달 불가·실패: 주문은 `ready` 에 머물고 운영자·가게에 알림 → 운영자가 취소하면 환불.
 
+T033 반영(변경 요청 T026)
+- `advance` 의 `to` 에 `requested`(조리 완료 뒤 배달 요청, 실패 뒤 다시 요청) 추가. `assigned` 를 바로 보내면 요청부터 한다.
+- 오류 추가: `503 delivery_adapter_error`(어댑터 연결 오류), `409 out_of_service_area`.
+- Delivery 칸 추가: `adapter_label, status_label, fail_reason, fail_reason_label, external_ref, attempts, notice`. `GET /api/admin/delivery/calls` 응답에 `has_more`, `?before=`.
+- `admin.alert` 의 `payload.kind` 에 `delivery_failed` 추가.
+- 주문이 취소·거절되면 `order_status.transition` 이 같은 트랜잭션에서 진행 중 테스트 배달을 취소한다(3.2).
+
 ---
 
 ## 16. 추천·개인화 항목·메모리 [계약] — personalization-engineer, memory-curator
@@ -613,8 +645,8 @@ get_order(conn, order_id) / get_order_by_public_id(conn, "ord_…") / history(co
 |---|---|---|---|---|
 | `GET /api/recommendations` | general, senior, guardian(+`for_user_id`) | `?for_user_id=&include_more=true&restaurant_id=` | `{for_user_id, cards: [RecoMenu](최대 3), more: [RecoMenu](최대 6), health_note?, disclaimer, zero_result_reason?, log_id, algorithm_version}` — **어르신 메인 화면은 이 응답만으로 그린다**(D28): 카드마다 메뉴와 음식점 이름이 같이 온다 | 403 `link_not_active`, 404 |
 | `POST /api/recommendations/feedback` | 같음 | `{log_id?, menu_id, action: "selected"\|"rejected"}` | `{ok}` 주문·취소는 서버가 스스로 기록 | 400 |
-| `GET /api/profile` | 본인, guardian(+`for_user_id`: 연결된 구성원) | `?for_user_id=&kind=` | `{items: [ProfileItem], pending_confirmations: [ProfileItem], consent: {health_info: bool}}` | 403 `link_not_active` |
-| `POST /api/profile/items` | 본인(아동 제외), guardian(연결된 구성원) | `{for_user_id?, kind, key, value?}` | 201 `{item}` — `source` 는 서버가 정한다(본인 `self_stated`, 보호자 `guardian_entered`) | 403 `health_consent_required`(건강 정보 동의 없음 — PR-10), 400 `invalid_item` |
+| `GET /api/profile` | 본인, guardian(+`for_user_id`: 연결된 구성원) | `?for_user_id=&kind=` | `{items: [ProfileItem], pending_confirmations: [ProfileItem], consent: {health_info: bool, health_info_state: "granted"\|"withdrawn"\|"none"}}` — 건강 정보 동의를 철회했으면 건강·알레르기 항목은 빠진다 | 403 `link_not_active`, 403 `consent_withdrawn`(철회 뒤 `kind` 가 allergy·health_condition·dietary_restriction — T033, S-06) |
+| `POST /api/profile/items` | 본인(아동 제외), guardian(연결된 구성원) | `{for_user_id?, kind, key, value?}` | 201 `{item}` — `source` 는 서버가 정한다(본인 `self_stated`, 보호자 `guardian_entered`). **같은 `kind`+`key` 가 이미 쓰이고 있으면 새 줄을 만들지 않고 그 줄을 갱신**한다(응답 `id` 는 기존 것, 이력은 남음 — T033) | 403 `health_consent_required`(건강 정보 동의 없음 — PR-10), 403 `consent_withdrawn`(철회함), 400 `invalid_item` |
 | `PATCH /api/profile/items/{id}` · `DELETE …` | 같음 | `{value?}` | `{item}` / `{ok}` 지우면 추천·음성 프롬프트에서 바로 빠진다 | 404 |
 | `POST /api/profile/items/{id}/confirm` · `/retract` | 본인, guardian(연결된 구성원) | — | `{item}` 확인 대기(`pending_confirmation`) 항목을 확정 / 철회 | 404, 409 `not_pending` |
 | `GET /api/memory` | 본인, guardian(연결된 구성원 — 접근 기록이 남는다) | `?for_user_id=&limit=&before=` | `{notes: [ProfileItem(kind=note 등 대화에서 온 것)], has_more}` | 403 `link_not_active` |
@@ -632,6 +664,12 @@ get_order(conn, order_id) / get_order_by_public_id(conn, "ord_…") / history(co
 - 충돌·일시적 기분: 옛 값을 지우지 않고 `superseded` 로 남긴다. "오늘은 생선 말고" 같은 말은 `recent_preference`(+`expires_at`)로 두고 장기 선호를 바꾸지 않는다. 한 번의 행동으로 확정하지 않는다(원문 10.2).
 - 아동에게는 행동 기반 개인화 추천을 하지 않는다. 보호자가 만든 허용 목록 순서 그대로(아동 UX 4절) — 아동은 이 절의 API 를 쓸 수 없다(403).
 - 음성 비서는 이 절의 서비스 함수를 직접 부른다(18절). 메모리 읽기는 삭제된 것을 뺀 것만.
+
+T033 반영
+- `value` 를 안 주거나 `true` 를 주면 `null` 로 저장한다("있음"은 항목이 있다는 것으로 충분 — 화면에 'true' 가 보이지 않게). 글자는 앞뒤 공백을 지운다. 민감 항목의 `false` 는 "이제 없음"(LLM 제안·확인 뒤 반영)에만 쓴다.
+- `health_condition` 의 `key` 는 `GET /api/health-conditions` 의 `id`(예: `hypertension`). 이름(`"혈압이 높아요"`)이나 대소문자가 달라도 서버가 `id` 로 바꿔 저장한다. 목록에 없는 조건은 `value.limits` 가 있어야 한다(없으면 400 `invalid_item`).
+- LLM 이 이미 확정된 같은 알레르기·건강 항목을 다시 말하면 확인 대기 줄을 또 만들지 않고 기존 항목을 돌려준다.
+- 동의 판정은 17절 `privacy.consent_status / require_consent` 하나로 한다.
 
 ---
 
@@ -654,6 +692,11 @@ get_order(conn, order_id) / get_order_by_public_id(conn, "ord_…") / history(co
 - 계정 삭제: `users`·프로필·메모리 줄을 지우고, 법령상 남겨야 하는 주문·결제 기록은 이름 등을 뺀 최소 항목만 분리해 남긴다(PR-23 — 보존 기간은 확인 필요).
 - 처리방침·이용약관·환불 정책 화면(`/shared/legal/…`)은 초안이고 "법률 전문가 검토가 필요한 문서"라고 표시한다. 푸터에서 항상 연결(PR-24).
 
+T033 반영(변경 요청 T028)
+- `DELETE /api/me`: `users` 줄은 주문·감사 기록이 가리키므로 지우지 못한다 → 이름·아이디·비밀번호를 지운 '탈퇴한 사용자' 껍데기로 남기고, 보존할 주문은 `retained_order_records` 로 분리한다. 오류 추가: 400 `wrong_password`, 409 `family_members_remain`(보호자는 구성원 정리 뒤 삭제), 403 `forbidden_role`(아동·보호자가 만든 계정·음식점·운영자).
+- `GET /api/consents` 응답에 `for_user_id`, `state: {kind: "granted"|"withdrawn"|"none"}`, 각 동의에 `id`. 동의·요청 API 의 `for_user_id` 는 보호자 → 자기 가족 아동만.
+- 건강 정보 동의 철회 뒤 `GET /api/profile?kind=<건강 항목>` 은 403 `consent_withdrawn`, 저장도 403 `consent_withdrawn`(16절).
+
 ---
 
 ## 18. 음성 [계약] — voice-lead, speech-engineer
@@ -663,7 +706,7 @@ get_order(conn, order_id) / get_order_by_public_id(conn, "ord_…") / history(co
 | `GET /api/voice/config` | 로그인 | `{available, reason?: "no_api_key"\|"model_unavailable"\|"role_not_supported", roles: ["senior", "guardian"], voice_rate, needs_consent: bool}` — 쓸 수 없으면 화면은 음성 버튼을 숨기지 않고 "지금은 말로 하기가 어려워요. 화면을 눌러 주세요"를 보인다. 화면 주문은 그대로 된다 |
 | `WS /ws/voice?slot=<slot>` | senior, guardian(아동은 미정) | **쿠키 세션으로 인증**한다(주소에 역할·접속 번호를 적던 방식은 없앰). 세션이 없으면 닫기 코드 4401, 역할이 안 되면 4403 |
 
-- 연결 1개 = 로그인한 사용자 1명. 음성 어댑터는 **그 사용자의 Actor 로 서비스 함수를 직접 부른다**(화면 API 와 같은 권한 검사 경로). 브라우저가 올린 설정·주문을 믿는 통로(`sync_up`)는 없다.
+- 연결 1개 = 로그인한 사용자 1명. 음성 어댑터는 **그 사용자의 Actor 로** 서비스 함수를 직접 부르거나(주문 만들기: `services.orders.create(via="voice")`), 같은 프로세스 안에서 계약 HTTP 경로를 그 사용자 세션으로 부른다(T033, 변경 요청 T029 — 어느 쪽이든 화면 API 와 같은 권한 검사 경로). 브라우저가 올린 설정·주문을 믿는 통로(`sync_up`)는 없다.
 - 메시지(기존 흐름 유지): 올림 `start` `text` `audio` `speak` `silence` / 내림 `say` `audio` `heard` `thinking` `listen` `done` `busy` `error`.
   새로: `{"type": "changed", "what": "orders"|"cart"|"settings"|"profile"}`(화면이 해당 API 를 다시 읽는다), `{"type": "ui", "screen": "...", "order_id"?: "ord_…"}`(화면 이동 제안).
   `sync`·`sync_up`·`/api/memory` 통째 교체·`/api/reset`·`/api/check` 는 없앴다.
@@ -700,7 +743,7 @@ get_order(conn, order_id) / get_order_by_public_id(conn, "ord_…") / history(co
 | 방식·주소 | 요청 | 응답 |
 |---|---|---|
 | `GET /api/admin/merchant-applications` | `?status=` | `{applications: [...]}` |
-| `POST /api/admin/merchant-applications/{id}/approve` · `/reject` | `{note?}` | `{application, restaurant?}` 승인: 가게 생성 또는 candidate 연결 → `onboarding`, 신청자를 가게 계정으로 연결 |
+| `POST /api/admin/merchant-applications/{id}/approve` · `/reject` | `{note?}` | `{application, restaurant?}` 승인: 가게 생성 또는 candidate 연결 → `onboarding`, 신청자를 가게 계정(`restaurant_staff` owner)으로 연결하고 `merchant_applications.restaurant_id` 를 기록 |
 | `GET /api/admin/restaurants` | `?status=&q=&verify_status=` | `{restaurants: [Restaurant + admin_approved + source]}` |
 | `PATCH /api/admin/restaurants/{id}` | `{status?, admin_approved?, verify_status?, source_notes?}` | `{restaurant}` — `partner` 로 바꾸려면 제휴 근거 메모가 필수(409 `partner_requires_evidence`). `demo` 는 시드로만 |
 | `GET /api/admin/restaurants/{id}/menus` · `PATCH /api/admin/menus/{id}` | `{verify_status?, allergens?, is_available?}` | 메뉴 정보 검증 |
@@ -708,7 +751,7 @@ get_order(conn, order_id) / get_order_by_public_id(conn, "ord_…") / history(co
 | `POST /api/admin/users/{id}/suspend` · `/restore` | `{reason}` | `{user}` 세션도 끝난다 |
 | `GET /api/admin/families` · `GET /api/admin/families/{id}` | | `{families: [{id, name, guardian, member_count}]}` / 구성원·연결 상태 |
 | `GET /api/admin/orders` · `GET /api/admin/orders/{id}` | `?status=&restaurant_id=&from=&to=&refund_pending=true` | `{orders: [Order + payment + delivery]}` |
-| `POST /api/admin/orders/{id}/cancel` | `Idempotency-Key`. `{reason_code, note}` | `{order}` 어느 진행 단계에서든(환불 시작) |
+| `POST /api/admin/orders/{id}/cancel` | `Idempotency-Key`. `{reason_code, note}` — `reason_code` 는 서버 기준 7개: `customer_request` `store_issue` `delivery_issue` `payment_issue` `duplicate` `test_cleanup` `etc`(그 밖은 400 `invalid_request`). `note` 1~500자 필수 | `{order}` 어느 진행 단계에서든. 결제했으면 커밋 뒤 전액 환불(`payments.request_full_refund(conn=)`), 결제 전이면 결제·한도 예약 정리, 진행 중 테스트 배달 취소 |
 | `GET /api/admin/payments` | `?status=&from=&to=` | `{payments: [Payment + failure_kind + failure_code], consistency_violations}` |
 | `GET /api/admin/failures` | `?kind=order\|payment\|delivery\|server&from=&to=` | `{order_failures: [...], payment_failures: [...], adapter_errors: [...], server_errors: [{request_id, path, error_type, created_at}]}` 서비스 장애·주문 실패 기록 |
 | `GET /api/admin/inquiries` · `POST /api/admin/inquiries/{id}/reply` · `/close` | `{body}` | 고객 문의 관리 |

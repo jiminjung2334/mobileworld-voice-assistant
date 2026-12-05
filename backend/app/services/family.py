@@ -239,13 +239,28 @@ def revoke_invite(conn, actor: Actor, member_id: int) -> int:
     return n
 
 
-def redeem_invite(conn, st: Settings, code: str, *, ip_key: str, user_agent: str | None):
+def _alert_if_guessing(conn, st: Settings) -> None:
+    """지난 창(window) 안의 서비스 전체 초대 번호 실패가 한도에 딱 닿는 순간 운영자에게 한 번 알린다(막지는 않는다)."""
+    since = clock.iso(clock.now() - timedelta(minutes=st.invite_window_min))
+    n = conn.execute("SELECT count(*) FROM auth_attempts WHERE kind = 'invite' AND success = 0 AND at > ?", (since,)).fetchone()[0]
+    if n == st.invite_max_fail_global:
+        events.emit(conn, "admin.alert", to_admins=True, notify=True,
+                    payload={"kind": "invite_guessing", "failures": n, "window_min": st.invite_window_min},
+                    title="초대 번호 대입 의심",
+                    body=f"최근 {st.invite_window_min}분 동안 틀린 초대 번호가 {n}회 들어왔어요. 접속별 제한은 계속 작동해요.")
+
+
+ROLE_NAME_KO = {"senior": "어르신", "child": "아이"}
+
+
+def redeem_invite(conn, st: Settings, code: str, *, ip_key: str, user_agent: str | None, slot: str | None = None):
     """번호가 맞으면 그 구성원의 기기 세션을 만든다. (토큰, max_age, user_id, 구성원 줄)을 돌려준다.
     틀림·만료·이미 씀·무효를 구분해 알려 주지 않는다. 여러 번 틀리면 429(이 기기, 그리고 서비스 전체)."""
     code = "".join(ch for ch in str(code or "") if ch.isdigit())
     w = st.invite_window_min
-    wait = max(ratelimit.retry_after(conn, "invite", window_min=w, max_fail=st.invite_max_fail_per_ip, ip_key=ip_key),
-               ratelimit.retry_after(conn, "invite", window_min=w, max_fail=st.invite_max_fail_global))
+    # S-02: 서비스 전체 한도로 막으면 공격자가 한도를 채워 모든 가족의 연결을 막을 수 있다 → 막는 것은 접속(주소)별로만,
+    # 전체 실패가 많으면 운영자에게 알린다(_alert_if_guessing). 번호는 8자리·15분·1회용이라 주소를 바꿔도 맞히기 어렵다.
+    wait = ratelimit.retry_after(conn, "invite", window_min=w, max_fail=st.invite_max_fail_per_ip, ip_key=ip_key)
     if wait:
         raise errors.rate_limited(wait)
     if len(code) != st.invite_digits:
@@ -261,6 +276,12 @@ def redeem_invite(conn, st: Settings, code: str, *, ip_key: str, user_agent: str
         ratelimit.record(conn, "invite", ip_key=ip_key, success=bool(inv))
         if not inv:
             failed = errors.ApiError(401, "invite_code_invalid", TEXT["code_mismatch"])
+            _alert_if_guessing(conn, st)
+        elif slot and slot != inv["member_role"]:
+            # 다른 역할 화면(slot)에서 넣은 번호: 번호를 쓰지 않고 알려 준다. 맞는 화면에서 같은 번호를 다시 넣으면 된다.
+            who = ROLE_NAME_KO.get(inv["member_role"], inv["member_role"])
+            failed = errors.ApiError(409, "invite_wrong_slot", f"이 번호는 {who} 기기용이에요. '{who}로 시작'에서 같은 번호를 넣어 주세요.",
+                                     extra={"member_role": inv["member_role"]})
         else:
             token, sid, max_age = auth.create_session(conn, st, inv["member_user_id"], "device", user_agent=user_agent, invite_id=inv["id"])
             conn.execute("UPDATE invites SET used_at = ?, used_session_id = ? WHERE id = ?", (now, sid, inv["id"]))

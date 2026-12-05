@@ -122,7 +122,7 @@ def change_password(body: PasswordIn, request: Request, conn=Depends(deps.get_db
 def redeem_invite(body: RedeemIn, request: Request, response: Response, conn=Depends(deps.get_db)):
     st = request.app.state.settings
     token, max_age, uid, m = family.redeem_invite(conn, st, body.code, ip_key=deps.client_ip_key(request),
-                                                  user_agent=request.headers.get("user-agent"))
+                                                  user_agent=request.headers.get("user-agent"), slot=deps.slot_of(request))
     set_session_cookie(request, response, token, max_age)
     out = auth.me(conn, st, deps.load_actor(conn, st, token))
     out["family_link"] = family.link_view(conn, m)

@@ -61,7 +61,7 @@ class FakePay:
         self.calls.append(("approval_cancel", order_id, reason))
 
     # ---- payments
-    def after_order_created(self, order_id):
+    def after_order_created(self, order_id, conn=None):
         self.calls.append(("after_created", order_id))
         conn = connect(self.db_path)          # 다른 연결에서 주문이 보여야 한다 = 커밋 뒤에 불렸다
         try:
@@ -81,7 +81,7 @@ class FakePay:
         assert conn.in_transaction
         self.calls.append(("on_canceled", order_id, reason))
 
-    def request_full_refund(self, order_id, *, reason, requested_by_user_id):
+    def request_full_refund(self, order_id, *, reason, requested_by_user_id, conn=None):
         self.calls.append(("refund", order_id, reason))
         return {"refund_id": "rfd_fake", "status": "processing"}
 

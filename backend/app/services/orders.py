@@ -214,6 +214,7 @@ def insert_order(conn, ev: cart_svc.Evaluation, *, placed_by_user_id: int, idem_
                         VALUES (?,?,?,?,?,?,?,?,?)""",
                      (oid, l["menu_id"], l["menu_name"], l["food_category"], l["unit_price"], l["quantity"],
                       json.dumps(l["options"], ensure_ascii=False), l["options_amount"], l["line_amount"]))
+    order_status.order_feedback(conn, oid, "ordered")          # 추천 기록(같은 트랜잭션)
     draft = OrderDraft(order_id=oid, public_id=pid, user_id=subj, placed_by_user_id=placed_by_user_id, ordered_by=ordered_by,
                        family_id=fam, restaurant_id=r["id"], menu_ids=ev.menu_ids, total_amount=amounts["total_amount"],
                        snapshot_hash=snap, via=via)
@@ -238,7 +239,7 @@ def after_commit_next(conn, order_id: int, approval_id: str | None, placed_by_us
     nxt = None
     if mods is not None:
         try:
-            nxt = mods[2].after_order_created(order_id)
+            nxt = mods[2].after_order_created(order_id, conn=conn)
         except Exception:            # 던지지 않는 약속(3.1). 어겨도 주문은 이미 만들어졌으니 상태로 안내한다
             log.exception("payments.after_order_created 실패 order=%s", order_id)
     o = order_status.get_order(conn, order_id)
@@ -330,12 +331,12 @@ def cancel_direct(conn, o, *, actor_type: str, actor_user_id: int, reason_code: 
     return res
 
 
-def request_refund_after_commit(order_id: int, *, reason: str, by_user_id: int | None) -> None:
+def request_refund_after_commit(order_id: int, *, reason: str, by_user_id: int | None, conn=None) -> None:
     mods = cart_svc.payment_modules()
     if mods is None:
         return
     try:
-        mods[2].request_full_refund(order_id, reason=reason, requested_by_user_id=by_user_id)
+        mods[2].request_full_refund(order_id, reason=reason, requested_by_user_id=by_user_id, conn=conn)
     except Exception:            # 던지지 않는 약속(3.1). 정리 작업이 refund_pending 을 이어받는다
         log.exception("payments.request_full_refund 실패 order=%s", order_id)
 
@@ -383,7 +384,7 @@ def cancel(conn, actor, public_id: str, *, idem_key: str | None, reason_code: st
         body = {"order": serialize(conn, order_status.get_order(conn, o["id"])), "result": result}
         idempotency.finish(conn, actor.user_id, endpoint, key, 200, body)
     if refund_oid is not None:
-        request_refund_after_commit(refund_oid, reason="canceled_by_customer", by_user_id=actor.user_id)
+        request_refund_after_commit(refund_oid, reason="canceled_by_customer", by_user_id=actor.user_id, conn=conn)
     return body
 
 

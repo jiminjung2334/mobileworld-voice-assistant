@@ -7,6 +7,8 @@
    - 주문·설정은 이 위젯이 만들지 않는다. 서버가 바꾼 뒤 보내는 {type:"changed"} 를 받아
      window 에 "bm:changed" 이벤트를 쏘면 화면이 해당 API 를 다시 읽는다. {type:"ui"} 는 "bm:ui" 이벤트.
    - 확인 질문(say.expects === "yes_no")에는 큰 [네] [아니요] 버튼을 보인다. 누르면 그 말을 보낸다.
+   - 어르신 모드(opts.senior, slot "senior" 이면 기본 켜짐): 글자 22px 이상, 자유 입력칸 숨김(버튼·말하기만).
+     보호자 등 다른 화면은 기존대로 글자 입력칸을 보인다. (T034)
 */
 (function () {
   "use strict";
@@ -26,7 +28,11 @@
     ".bot{align-self:flex-start;background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:6px 10px}",
     ".note{font-size:calc(18px*var(--font-scale,1));color:#7c2d12}",
     "form{display:flex;gap:8px}input{flex:1;font:inherit;font-size:calc(19px*var(--font-scale,1));padding:10px;border-radius:12px;border:2px solid #d6d3d1;min-width:0}",
-    "[hidden]{display:none!important}"
+    "[hidden]{display:none!important}",
+    /* 어르신 모드: 모든 글자 22px 이상(접근성 A1), 버튼 더 크게 */
+    ".box.senior button{font-size:calc(24px*var(--font-scale,1));min-height:calc(64px*var(--button-scale,1))}",
+    ".box.senior .log{font-size:calc(22px*var(--font-scale,1));max-height:320px}",
+    ".box.senior .note{font-size:calc(22px*var(--font-scale,1))}"
   ].join("");
 
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
@@ -34,9 +40,10 @@
   function mount(host, opts) {
     opts = opts || {};
     var slot = opts.slot || "";
+    var senior = opts.senior != null ? !!opts.senior : slot === "senior";
     var root = host.attachShadow ? host.attachShadow({ mode: "open" }) : host;
     var style = el("style"); style.textContent = CSS; root.appendChild(style);
-    var box = el("div", "box"); root.appendChild(box);
+    var box = el("div", senior ? "box senior" : "box"); root.appendChild(box);
     var mic = el("button", "mic"); mic.type = "button"; mic.setAttribute("aria-pressed", "false");
     mic.innerHTML = MIC + "<span>말로 하기</span>";
     var note = el("p", "note"); note.setAttribute("role", "status"); note.hidden = true;
@@ -46,6 +53,7 @@
     yesno.appendChild(yes); yesno.appendChild(no);
     var form = el("form"); var input = el("input"); input.placeholder = "글로 말하기"; input.setAttribute("aria-label", "글로 말하기");
     var send = el("button", null, "보내기"); send.type = "submit"; form.appendChild(input); form.appendChild(send);
+    if (senior) form.hidden = true;
     [mic, note, yesno, log, form].forEach(function (x) { box.appendChild(x); });
 
     var cfg = null, ws = null, rec = null, chunks = [], audioQ = [], playing = false;
@@ -102,7 +110,7 @@
     }
 
     function startRec() {
-      if (!navigator.mediaDevices || !window.MediaRecorder) { show("이 기기에서는 녹음을 할 수 없어요. 글로 말해 주세요"); return; }
+      if (!navigator.mediaDevices || !window.MediaRecorder) { show(senior ? "이 기기에서는 녹음을 할 수 없어요. 화면을 눌러 골라 주세요" : "이 기기에서는 녹음을 할 수 없어요. 글로 말해 주세요"); return; }
       navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
         chunks = []; rec = new MediaRecorder(stream);
         rec.ondataavailable = function (e) { if (e.data && e.data.size) chunks.push(e.data); };
@@ -117,7 +125,7 @@
           fr.readAsDataURL(blob);
         };
         rec.start(); mic.setAttribute("aria-pressed", "true"); mic.lastChild.textContent = "다 말했어요";
-      }).catch(function () { show("마이크를 쓸 수 없어요. 글로 말해 주세요"); });
+      }).catch(function () { show(senior ? "마이크를 쓸 수 없어요. 화면을 눌러 골라 주세요" : "마이크를 쓸 수 없어요. 글로 말해 주세요"); });
     }
 
     mic.addEventListener("click", function () {
@@ -134,7 +142,7 @@
       .then(function (c) { cfg = c; if (!c || !c.available) show((c && c.message) || UNAVAILABLE); else if (c.needs_consent) show(CONSENT); })
       .catch(function () { show(UNAVAILABLE); });
 
-    return { send: sendText, close: function () { if (ws) ws.close(); } };
+    return { senior: senior, send: sendText, close: function () { if (ws) ws.close(); } };
   }
 
   window.BMVoice = { mount: mount };
