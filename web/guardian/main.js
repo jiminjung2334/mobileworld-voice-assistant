@@ -219,7 +219,7 @@ export function guardianRoutes(S) {
           : sec("가족별 지금 주문", html`<div class="bm-grid">${members.map((m) => {
             const pp = per.find((x) => x.m.id === m.id);
             let body;
-            if (m.status !== "active") body = html`<p class="bm-sub">${statusBadgeM(m)}</p><a class="bm-link" href="#/member/${m.id}">연결 마치기</a>`;
+            if (m.status !== "active") body = html`<p class="bm-sub">${statusBadgeM(m)}</p><a class="bm-link" href="#/member/${m.id}?tab=link">연결 마치기</a>`;
             else {
               const os = pp && pp.orders.ok ? pp.orders.data.now : null;
               const sp = pp && pp.spend.ok ? pp.spend.data : null;
@@ -331,7 +331,7 @@ export function guardianRoutes(S) {
         ["relation_label", "guardian_title"].forEach((k) => { const v = fd.get(k).trim(); if (v) body[k] = v; });
         if (role === "child") { body.child_age_band = fd.get("child_age_band"); body.guardian_consent = true; }
         const b = f.querySelector("[type=submit]"); setBusy(b, true, "추가하는 중");
-        try { const r = await api("POST", "/api/family/members", body); toast("가족을 추가했어요. 이제 가족 번호를 만들어 주세요."); go(`#/member/${r.member.id}?tab=link&setup=1`); }
+        try { const r = await api("POST", "/api/family/members", body); toast("가족을 추가했어요. 가족 번호를 그 기기에 넣어 주세요."); go(`#/member/${r.member.id}?tab=link&setup=1`); }
         catch (err) { setBusy(b, false); if (err.fields) showFieldErrors(f, err.fields); else await sheet({ title: "추가하지 못했어요", desc: errMsg(err), cancel: "확인" }); }
       },
     },
@@ -347,7 +347,7 @@ export function guardianRoutes(S) {
       c.state.m = m.member;
       c.state.lim = await settle(api("GET", `/api/family/members/${p.id}/limits`));
       const t = c.state.tab, uid = c.state.m.user_id;
-      if (t === "link") c.state.sess = await settle(api("GET", `/api/family/members/${p.id}/sessions`));
+      if (t === "link") [c.state.sess, c.state.code] = await Promise.all([settle(api("GET", `/api/family/members/${p.id}/sessions`)), settle(api("GET", `/api/family/members/${p.id}/code`))]);
       if (t === "limits") {
         const [sm, rs] = await Promise.all([settle(api("GET", `/api/family/members/${p.id}/stored-method`)), settle(api("GET", "/api/restaurants?limit=50"))]);
         c.state.sm = sm; c.state.rs = rs;
@@ -365,7 +365,7 @@ export function guardianRoutes(S) {
       const lim = c.state.lim.ok ? c.state.lim.data : null;
       let body = "";
       if (t === "link") body = linkTab(c);
-      else if (m.status !== "active" && t !== "screen") body = notice("warning", "아직 연결되지 않았어요", m.status === "pending_consent" ? "어르신이 자기 화면에서 연결을 받아들이면 한도·음식·기억을 볼 수 있어요." : "‘연결·기기’ 탭에서 가족 번호를 만들어 그 기기에 넣어 주세요.");
+      else if (m.status !== "active" && t !== "screen") body = notice("warning", "아직 연결되지 않았어요", m.status === "pending_consent" ? "어르신이 자기 화면에서 연결을 받아들이면 한도·음식·기억을 볼 수 있어요." : "‘연결·기기’ 탭의 가족 번호를 그 기기에 넣어 주세요.");
       else if (t === "limits") body = limitsTab(c);
       else if (t === "menus") body = allowMenus(c);
       else if (t === "food") body = foodTab(c);
@@ -421,8 +421,35 @@ export function guardianRoutes(S) {
         catch (err) { setBusy(el, false); toast(errMsg(err)); }
       },
       async revokeInvite(el, e, c) { try { await api("DELETE", `/api/family/members/${p.id}/invite`); c.state.invite = null; toast("가족 번호를 지웠어요"); c.reload(); } catch (err) { toast(errMsg(err)); } },
+      /* D41: 계속 쓰는 가족 번호 — 복사·새 번호로 바꾸기(옛 번호 바로 무효는 서버가 정함) */
+      async copyCode(el, e, c) {
+        const d = c.state.code && c.state.code.ok ? c.state.code.data : null; if (!d) return;
+        const v = String(d.code).replace(/\D/g, "");
+        let ok = false;
+        try { if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(v); ok = true; } } catch (_) { ok = false; }
+        if (!ok) {
+          const ta = document.createElement("textarea"); ta.value = v; ta.setAttribute("readonly", ""); ta.style.cssText = "position:fixed;top:0;left:0;opacity:0";
+          document.body.appendChild(ta); ta.select();
+          try { ok = document.execCommand("copy"); } catch (_) { ok = false; }
+          ta.remove();
+        }
+        toast(ok ? "가족 번호를 복사했어요" : "복사하지 못했어요. 번호를 보고 직접 알려 주세요.");
+      },
+      async rotateCode(el, e, c) {
+        if (!(await sheet({ title: "새 번호로 바꿀까요?", desc: "옛 번호로는 더 이상 들어올 수 없어요. 새 번호를 가족에게 다시 알려 주세요.", confirm: "새 번호로 바꾸기", danger: true }))) return;
+        setBusy(el, true, "바꾸는 중");
+        try {
+          const r = await api("POST", `/api/family/members/${p.id}/code/rotate`, null, { idempotent: true, idempotencyKey: idemKey("rot" + p.id) });
+          idemDone("rot" + p.id);
+          c.state.code = { ok: true, data: r }; c.rerender(); toast("새 번호로 바꿨어요. 옛 번호는 이제 못 써요.");
+        } catch (err) {
+          setBusy(el, false); if (err.code !== "network") idemDone("rot" + p.id);
+          await sheet({ title: "번호를 바꾸지 못했어요", desc: errMsg(err), cancel: "확인" });
+        }
+      },
       async logoutDevices(el, e, c) {
-        if (!(await sheet({ title: "이 가족의 기기를 모두 로그아웃할까요?", desc: "다시 쓰려면 새 가족 번호가 필요해요.", confirm: "모두 로그아웃", danger: true }))) return;
+        const reusable = c.state.code && c.state.code.ok;
+        if (!(await sheet({ title: "이 가족의 기기를 모두 로그아웃할까요?", desc: reusable ? "다시 쓰려면 그 기기에서 가족 번호를 다시 넣으면 돼요. 번호를 아는 사람이 걱정되면 ‘새 번호로 바꾸기’도 눌러 주세요." : "다시 쓰려면 새 가족 번호가 필요해요.", confirm: "모두 로그아웃", danger: true }))) return;
         try { const r = await api("DELETE", `/api/family/members/${p.id}/sessions`); toast(`기기 ${r.revoked || 0}대를 로그아웃했어요`); c.reload(); } catch (err) { toast(errMsg(err)); }
       },
       async unlink(el, e, c) {
@@ -511,7 +538,7 @@ export function guardianRoutes(S) {
     const step = (done, label, tab, hint) => html`<li class="bm-list-row"><span class="bm-list-row__lead">${icon(done ? "check-circle" : "chevron-right")}</span><span class="bm-list-row__main"><span class="bm-list-row__title">${label}</span>${hint ? html`<span class="bm-list-row__sub">${hint}</span>` : ""}</span>
       ${tab && linked ? html`<a class="bm-btn bm-btn--sm" href="#/member/${m.id}?tab=${tab}">정하기</a>` : ""}</li>`;
     const steps = m.member_role === "senior" ? [
-      step(linked || m.status === "pending_consent", "가족 번호로 기기 연결", null, "아래에서 번호를 만들어요"),
+      step(linked || m.status === "pending_consent", "가족 번호로 기기 연결", null, "아래 가족 번호를 어르신 기기에 넣어요"),
       step(linked, "어르신 연결 동의", null, "어르신 화면에서 받아들여요"),
       step(false, "건강·알레르기·부드러운 음식", "food", "추천과 주문 확인에 쓰여요"),
       step(false, "추천할 메뉴", "menus", "모든 메뉴 또는 고른 메뉴만"),
@@ -525,20 +552,41 @@ export function guardianRoutes(S) {
     return html`<section class="bm-stack bm-stack--tight" aria-label="설정 순서"><h2 class="bm-h2">${m.member_role === "senior" ? "어르신" : "아이"} 설정 순서</h2>
       <ol class="bm-list">${steps}</ol>${linked ? "" : html`<p class="bm-caption">연결이 끝나야 나머지를 정할 수 있어요.</p>`}</section>`;
   }
-  function linkTab(c) {
+  /* D41: 구성원마다 계속 쓰는 가족 번호. 서버(GET …/code)가 아직 없으면 '준비 중' + 옛 15분 번호 흐름(연결 전 구성원만) */
+  function familyCode(c) {
+    const m = c.state.m, cr = c.state.code;
+    const who = m.member_role === "senior" ? "어르신" : "어린이";
+    const howTo = html`<ol class="bm-stack bm-stack--tight bm-body"><li>${m.display_name}님 기기에서 밥마중 첫 화면 → ‘${who}로 시작’을 눌러요.</li><li>아래 가족 번호 8자리를 눌러요.</li>
+      ${m.status === "active" ? html`<li>화면이 처음으로 돌아가도(로그아웃) 같은 번호를 다시 넣으면 돼요.</li>` : m.member_role === "senior" ? html`<li>어르신이 화면에서 연결을 받아들이면 끝나요(받아들이기 전에는 주문 내역을 볼 수 없어요).</li>` : html`<li>아이는 번호를 넣으면 바로 연결돼요.</li>`}</ol>`;
+    if (!cr) return loading();
+    if (!cr.ok) return html`<section class="bm-stack" aria-label="가족 번호" data-code="none"><h2 class="bm-h2">가족 번호</h2>${inlineError(cr.err, isPreparing(cr.err) ? null : "retry", "계속 쓰는 가족 번호")}${isPreparing(cr.err) ? legacyInvite(c) : ""}</section>`;
+    const digits = String(cr.data.code || "").replace(/\D/g, "").split("");
+    return html`<section class="bm-stack" aria-label="가족 번호" data-code="ok"><h2 class="bm-h2">가족 번호</h2>${howTo}
+      <div class="bm-invite bm-stack" aria-live="polite"><p class="bm-key">${m.display_name}님 가족 번호</p>
+        <div class="bm-code bm-code--8" role="img" aria-label="가족 번호 ${digits.join(" ")}">${digits.map((d) => html`<span class="bm-code__slot is-filled">${d}</span>`)}</div>
+        <p class="bm-sub">이 번호는 바꾸기 전까지 계속, 여러 번 쓸 수 있어요. 언제든 여기에서 다시 볼 수 있어요.</p>
+        ${m.member_role === "child" ? html`<p class="bm-caption">아이 화면에는 이 번호를 보여 주지 않아요. 직접 눌러 주세요.</p>` : ""}</div>
+      ${notice("warning", "가족에게만 알려 주세요", "이 번호를 아는 사람은 이 분 화면으로 들어올 수 있어요. 가족에게만 알려 주세요.")}
+      <div class="bm-actions bm-actions--row"><button type="button" class="bm-btn bm-btn--primary" data-act="copyCode">번호 복사</button><button type="button" class="bm-btn" data-act="rotateCode">${icon("refresh")}새 번호로 바꾸기</button></div></section>`;
+  }
+  /* 옛 방식(서버에 계속 쓰는 번호가 아직 없을 때만): 15분·한 번만 쓰는 초대 번호 */
+  function legacyInvite(c) {
     const m = c.state.m, inv = c.state.invite;
-    const sess = c.state.sess;
+    if (m.status === "active") return "";
     const digits = inv ? String(inv.code_display || inv.code).replace(/\D/g, "").split("") : [];
-    return html`${setupSteps(m)}
-      ${m.status !== "active" ? html`<section class="bm-stack"><h2 class="bm-h2">가족 번호로 기기 연결</h2>
-        <ol class="bm-stack bm-stack--tight bm-body"><li>1. 아래에서 가족 번호(8자리)를 만들어요.</li><li>2. ${m.display_name}님 기기에서 밥마중 첫 화면 → ‘${m.member_role === "senior" ? "어르신" : "어린이"}로 시작’ → 번호를 눌러요.</li>
-          ${m.member_role === "senior" ? html`<li>3. 어르신이 화면에서 연결을 받아들이면 끝나요(받아들이기 전에는 주문 내역을 볼 수 없어요).</li>` : html`<li>3. 아이는 번호를 넣으면 바로 연결돼요.</li>`}</ol>
-        ${inv ? html`<div class="bm-invite bm-stack" aria-live="polite"><p class="bm-key">가족 번호</p>
+    return html`<p class="bm-sub">그동안은 예전처럼 잠깐 쓰는 번호를 만들어 연결할 수 있어요.</p>
+        ${inv ? html`<div class="bm-invite bm-stack" aria-live="polite" data-legacy-invite><p class="bm-key">가족 번호(잠깐 쓰는 번호)</p>
             <div class="bm-code bm-code--8" role="img" aria-label="가족 번호 ${digits.join(" ")}">${digits.map((d) => html`<span class="bm-code__slot is-filled">${d}</span>`)}</div>
             <p class="bm-sub">${kstTime(inv.expires_at)}까지(${Math.round((inv.ttl_sec || 900) / 60)}분) 한 번만 쓸 수 있어요. 이 화면을 닫으면 번호를 다시 볼 수 없어요.</p>
             <p class="bm-caption">아이 화면에는 이 번호를 보여 주지 않아요. 직접 눌러 주세요.</p></div>`
           : m.invite ? notice("", "만든 가족 번호가 있어요", `${kstTime(m.invite.expires_at)}까지 쓸 수 있어요. 번호가 기억나지 않으면 새로 만들어 주세요.`) : ""}
-        <div class="bm-actions bm-actions--row"><button type="button" class="bm-btn bm-btn--primary" data-act="invite">${inv || m.invite ? "새 번호 만들기" : "가족 번호 만들기"}</button>${inv || m.invite ? html`<button type="button" class="bm-btn" data-act="revokeInvite">번호 지우기</button>` : ""}</div></section>` : ""}
+        <div class="bm-actions bm-actions--row"><button type="button" class="bm-btn bm-btn--primary" data-act="invite">${inv || m.invite ? "새 번호 만들기" : "가족 번호 만들기"}</button>${inv || m.invite ? html`<button type="button" class="bm-btn" data-act="revokeInvite">번호 지우기</button>` : ""}</div>`;
+  }
+  function linkTab(c) {
+    const m = c.state.m;
+    const sess = c.state.sess;
+    return html`${setupSteps(m)}
+      ${familyCode(c)}
       ${m.status === "active" ? notice("success", "연결돼 있어요", m.member_role === "senior" ? "어르신이 연결을 받아들였어요. 어르신은 언제든 연결을 끊을 수 있고, 내가 주문 내역을 본 기록은 어르신이 볼 수 있어요." : "아이 화면에는 ‘엄마 아빠가 볼 수 있어요’가 계속 보여요.") : ""}
       ${notice("", "공유 범위 안내", "연결된 동안 보호자는 이 가족의 주문 내역을 그대로 봐요. 항목별로 공유를 끄는 기능은 두지 않기로 했어요(CEO 결정 D27). 대신 연결 전 본인 동의, 화면 안내, 열람 기록, 언제든 연결 끊기를 지켜요.")}
       <section class="bm-stack bm-stack--tight"><h2 class="bm-h3">연결된 기기</h2>

@@ -16,7 +16,7 @@ from ..core.config import Settings
 from ..core.db import tx
 from ..core.deps import Actor
 from ..domain import rules
-from . import auth
+from . import auth, family_codes
 
 MEMBER_ROLES = ("senior", "child")
 GUARDIAN_TITLES = tuple(rules.GUARDIAN_TITLES) + ("엄마", "아빠", "할머니", "할아버지")
@@ -190,6 +190,7 @@ def _end_link(conn, m, by_user_id: int, reason: str) -> None:
     conn.execute("UPDATE family_members SET status = 'unlinked', unlinked_at = ?, unlinked_by_user_id = ?, updated_at = ? WHERE id = ?",
                  (now, by_user_id, now, m["id"]))
     conn.execute("UPDATE invites SET revoked_at = ? WHERE member_id = ? AND used_at IS NULL AND revoked_at IS NULL", (now, m["id"]))
+    family_codes.revoke_for_member(conn, m["id"], "unlinked")          # D41: 연결이 끝나면 가족 번호도 무효
     conn.execute("UPDATE consents SET withdrawn_at = ? WHERE kind = 'family_link' AND related_id = ? AND withdrawn_at IS NULL", (now, m["id"]))
     audit.audit(conn, "family.link.end", actor_user_id=by_user_id, target_type="family_member", target_id=m["id"], detail={"reason": reason})
 
@@ -216,8 +217,7 @@ def issue_invite(conn, st: Settings, actor: Actor, member_id: int) -> dict:
         for _ in range(20):
             code = security.new_invite_code(st.invite_digits)
             h = security.invite_hmac(st.secret_key, code)
-            if not conn.execute("SELECT 1 FROM invites WHERE code_hmac = ? AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ?",
-                                (h, clock.iso(now))).fetchone():
+            if not family_codes.code_in_use(conn, st, code):      # 열린 초대 번호·다른 구성원의 가족 번호(D41)와 겹치지 않게
                 break
         else:
             raise errors.ApiError(503, "invite_unavailable", "번호를 만들지 못했어요. 잠시 뒤 다시 해 주세요")
@@ -253,48 +253,82 @@ def _alert_if_guessing(conn, st: Settings) -> None:
 ROLE_NAME_KO = {"senior": "어르신", "child": "아이"}
 
 
+def _audit_redeem_fail(conn, reason: str, ip_key: str, member_id: int | None = None) -> None:
+    """번호 입력 실패도 감사 기록에 남긴다(D41). 번호 값은 남기지 않는다."""
+    audit.audit(conn, "family.code.redeem_fail", actor_type="anonymous", target_type="family_member" if member_id else None,
+                target_id=member_id, detail={"reason": reason}, ip_key=ip_key)
+
+
 def redeem_invite(conn, st: Settings, code: str, *, ip_key: str, user_agent: str | None, slot: str | None = None):
     """번호가 맞으면 그 구성원의 기기 세션을 만든다. (토큰, max_age, user_id, 구성원 줄)을 돌려준다.
-    틀림·만료·이미 씀·무효를 구분해 알려 주지 않는다. 여러 번 틀리면 429(이 기기, 그리고 서비스 전체)."""
+    번호는 두 가지: 구성원별로 계속 쓰는 가족 번호(D41, 여러 번 사용 가능) 또는 예전 15분·1회용 초대 번호(호환).
+    틀림·만료·이미 씀·무효를 구분해 알려 주지 않는다. 여러 번 틀리면 429(이 접속 주소)."""
     code = "".join(ch for ch in str(code or "") if ch.isdigit())
     w = st.invite_window_min
     # S-02: 서비스 전체 한도로 막으면 공격자가 한도를 채워 모든 가족의 연결을 막을 수 있다 → 막는 것은 접속(주소)별로만,
-    # 전체 실패가 많으면 운영자에게 알린다(_alert_if_guessing). 번호는 8자리·15분·1회용이라 주소를 바꿔도 맞히기 어렵다.
+    # 전체 실패가 많으면 운영자에게 알린다(_alert_if_guessing).
     wait = ratelimit.retry_after(conn, "invite", window_min=w, max_fail=st.invite_max_fail_per_ip, ip_key=ip_key)
     if wait:
+        with tx(conn):
+            _audit_redeem_fail(conn, "rate_limited", ip_key)
         raise errors.rate_limited(wait)
     if len(code) != st.invite_digits:
+        with tx(conn):
+            _audit_redeem_fail(conn, "format", ip_key)
         raise errors.bad_request("invite_code_format", TEXT["code_short"].format(n=st.invite_digits))
     failed = None
     with tx(conn):
         now = clock.now_iso()
-        inv = conn.execute(
-            """SELECT i.*, m.user_id AS member_user_id, m.status AS member_status, m.member_role
-               FROM invites i JOIN family_members m ON m.id = i.member_id
-               WHERE i.code_hmac = ? AND i.used_at IS NULL AND i.revoked_at IS NULL AND i.expires_at > ? AND m.status <> 'unlinked'""",
-            (security.invite_hmac(st.secret_key, code), now)).fetchone()
-        ratelimit.record(conn, "invite", ip_key=ip_key, success=bool(inv))
-        if not inv:
-            failed = errors.ApiError(401, "invite_code_invalid", TEXT["code_mismatch"])
-            _alert_if_guessing(conn, st)
-        elif slot and slot != inv["member_role"]:
-            # 다른 역할 화면(slot)에서 넣은 번호: 번호를 쓰지 않고 알려 준다. 맞는 화면에서 같은 번호를 다시 넣으면 된다.
-            who = ROLE_NAME_KO.get(inv["member_role"], inv["member_role"])
-            failed = errors.ApiError(409, "invite_wrong_slot", f"이 번호는 {who} 기기용이에요. '{who}로 시작'에서 같은 번호를 넣어 주세요.",
-                                     extra={"member_role": inv["member_role"]})
+        target = None
+        fc = family_codes.find_for_redeem(conn, st, code)
+        if fc:
+            target = {"member_id": fc["member_id"], "member_user_id": fc["member_user_id"], "member_status": fc["member_status"],
+                      "member_role": fc["member_role"], "code_id": fc["code_id"], "invite_id": None,
+                      "notify_ids": _guardian_ids(conn, fc["family_id"])}
         else:
-            token, sid, max_age = auth.create_session(conn, st, inv["member_user_id"], "device", user_agent=user_agent, invite_id=inv["id"])
-            conn.execute("UPDATE invites SET used_at = ?, used_session_id = ? WHERE id = ?", (now, sid, inv["id"]))
-            if inv["member_status"] == "invited":
+            inv = conn.execute(
+                """SELECT i.*, m.user_id AS member_user_id, m.status AS member_status, m.member_role
+                   FROM invites i JOIN family_members m ON m.id = i.member_id
+                   WHERE i.code_hmac = ? AND i.used_at IS NULL AND i.revoked_at IS NULL AND i.expires_at > ? AND m.status <> 'unlinked'""",
+                (security.invite_hmac(st.secret_key, code), now)).fetchone()
+            if inv:
+                target = {"member_id": inv["member_id"], "member_user_id": inv["member_user_id"], "member_status": inv["member_status"],
+                          "member_role": inv["member_role"], "code_id": None, "invite_id": inv["id"],
+                          "notify_ids": [inv["created_by_user_id"]]}
+        ratelimit.record(conn, "invite", ip_key=ip_key, success=bool(target))
+        if not target:
+            failed = errors.ApiError(401, "invite_code_invalid", TEXT["code_mismatch"])
+            _audit_redeem_fail(conn, "no_match", ip_key)
+            _alert_if_guessing(conn, st)
+        elif slot and slot != target["member_role"]:
+            # 다른 역할 화면(slot)에서 넣은 번호: 번호를 쓰지 않고 알려 준다. 맞는 화면에서 같은 번호를 다시 넣으면 된다.
+            who = ROLE_NAME_KO.get(target["member_role"], target["member_role"])
+            failed = errors.ApiError(409, "invite_wrong_slot", f"이 번호는 {who} 기기용이에요. '{who}로 시작'에서 같은 번호를 넣어 주세요.",
+                                     extra={"member_role": target["member_role"]})
+            _audit_redeem_fail(conn, "wrong_slot", ip_key, target["member_id"])
+        else:
+            token, sid, max_age = auth.create_session(conn, st, target["member_user_id"], "device", user_agent=user_agent,
+                                                      invite_id=target["invite_id"])
+            if target["invite_id"]:
+                conn.execute("UPDATE invites SET used_at = ?, used_session_id = ? WHERE id = ?", (now, sid, target["invite_id"]))
+            else:
+                family_codes.mark_used(conn, target["code_id"])
+            first = target["member_status"] == "invited"
+            if first:
                 # 아동은 보호자가 관리(동의는 프로필을 만들 때 받음) → 바로 연결. 어르신은 본인 동의를 기다린다(PR-12).
-                new = "active" if inv["member_role"] == "child" else "pending_consent"
+                new = "active" if target["member_role"] == "child" else "pending_consent"
                 conn.execute("UPDATE family_members SET status = ?, updated_at = ?, consented_at = ? WHERE id = ?",
-                             (new, now, now if new == "active" else None, inv["member_id"]))
-            m = conn.execute("SELECT * FROM family_members WHERE id = ?", (inv["member_id"],)).fetchone()
+                             (new, now, now if new == "active" else None, target["member_id"]))
+            m = conn.execute("SELECT * FROM family_members WHERE id = ?", (target["member_id"],)).fetchone()
             name = auth.get_user(conn, m["user_id"])["display_name"]
-            events.emit(conn, "family.device_linked", user_ids=[inv["created_by_user_id"]], payload={"member_id": m["id"], "status": m["status"]},
-                        notify=True, title="기기가 연결됐어요", body=f"{name}님의 기기에서 번호를 넣었어요")
-            audit.audit(conn, "family.invite.redeem", actor_user_id=m["user_id"], target_type="family_member", target_id=m["id"], ip_key=ip_key)
+            # 가족 번호는 여러 번 쓰므로(새로고침 로그아웃 D39 뒤 다시 들어오기) 알림함 알림은 처음 연결될 때만. 이벤트는 매번 남긴다.
+            events.emit(conn, "family.device_linked", user_ids=target["notify_ids"], payload={"member_id": m["id"], "status": m["status"]},
+                        notify=first or bool(target["invite_id"]), title="기기가 연결됐어요", body=f"{name}님의 기기에서 번호를 넣었어요")
+            if target["invite_id"]:
+                audit.audit(conn, "family.invite.redeem", actor_user_id=m["user_id"], target_type="family_member", target_id=m["id"], ip_key=ip_key)
+            else:
+                audit.audit(conn, "family.code.redeem", actor_user_id=m["user_id"], target_type="family_member", target_id=m["id"],
+                            detail={"code_id": target["code_id"], "session_id": sid}, ip_key=ip_key)
     if failed:
         raise failed
     return token, max_age, m["user_id"], m

@@ -1,0 +1,60 @@
+{
+ "mode": "fallback",
+ "steps": [
+  {
+   "step": "데모 계정 목록 200",
+   "ok": true,
+   "detail": "200"
+  },
+  {
+   "step": "보호자 이정민 데모 로그인",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "step": "옛 서버: 가족 번호 자리 '준비 중' 표시",
+   "ok": true,
+   "detail": "preparing"
+  },
+  {
+   "step": "옛 서버: 연결된 어르신에게 옛 번호 만들기 버튼 없음(연결 전 구성원만)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "step": "옛 서버: 나머지 탭 내용(연결된 기기·정보 고치기) 그대로",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "step": "옛 서버: 연결 전 구성원은 '가족 번호 만들기'(옛 방식) 보임",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "step": "옛 서버: 옛 번호 8칸 표시",
+   "ok": true,
+   "detail": "8"
+  }
+ ],
+ "js_errors": [],
+ "api_status": {
+  "404 GET /api/family/members/#/code": 2
+ },
+ "pages": {
+  "fallback_link_senior": {
+   "scroll": [
+    390,
+    390
+   ],
+   "h_scroll": false
+  },
+  "fallback_link_new": {
+   "scroll": [
+    390,
+    390
+   ],
+   "h_scroll": false
+  }
+ }
+}

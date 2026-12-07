@@ -16,7 +16,7 @@ from pathlib import Path
 from .core import clock
 from .core.config import Settings
 from .core.db import tx
-from .services import auth, family
+from .services import auth, family, family_codes
 
 log = logging.getLogger("bapmajung.seed")
 DEMO_RESTAURANT_REF = "demo:main"
@@ -345,6 +345,11 @@ def seed_demo_accounts(conn, st: Settings, restaurant_id: int | None) -> dict:
         demo["admin"] = _demo_user(conn, st, login_id="demoadmin", role="admin", name="데모 운영자")
         _demo_required_consents(conn, st, demo["admin"])
     _demo_member_settings(conn, g, fid, restaurant_id, {senior: "김순자", senior2: "박영호", kid1: "하늘", kid2: "별"})
+    # D41: 데모 구성원 4명은 계속 쓰는 가족 번호를 미리 만든다(이미 있으면 그대로). 번호는 보호자 화면(GET .../code)에서만 보인다.
+    for uid in (senior, senior2, kid1, kid2):
+        mrow = conn.execute("SELECT id FROM family_members WHERE family_id = ? AND user_id = ? AND status <> 'unlinked'", (fid, uid)).fetchone()
+        if mrow:
+            family_codes.ensure_code(conn, st, mrow["id"], g)
     demo.update(guardian=g, family=fid, senior=senior, senior2=senior2, child_lower=kid1, child_preschool=kid2, general=general,
                 merchant=merchant, restaurant=restaurant_id)
     return demo

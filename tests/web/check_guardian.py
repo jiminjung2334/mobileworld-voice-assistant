@@ -1,4 +1,5 @@
 """T030 보호자 화면(/guardian/) 브라우저 점검 — Playwright(headless Chromium), 390×844. T038(D30~D32)로 갱신.
+T048(D41): 가족 번호는 연결·기기 탭에 바로 보인다(서버에 GET …/code 가 없으면 옛 15분 번호 흐름).
 실행: scripts/run_dev.sh 8664 를 띄운 뒤  python3 tests/web/check_guardian.py [http://127.0.0.1:8664] [--shots]
 T038 추가: 가족 추가 1단계 유형 고르기 → 유형별 설정 순서, 가족 카드(구성원마다 한도·허용 메뉴·주문마다 허락·화면 설정),
 '주문마다 내 허락 받기' 켜고 끄기, 허용 메뉴 탭(아이: 고른 음식만 / 어르신: 빼는 메뉴), 부드러운 음식 스위치,
@@ -73,12 +74,20 @@ with sync_playwright() as p:
     sec_txt = pg.locator("section[aria-label='설정 순서']").inner_text() if pg.locator("section[aria-label='설정 순서']").count() else ""
     step("아이 유형별 설정 순서(허용 메뉴·알레르기·주문 시간)", "아이 설정 순서" in sec_txt and "고를 수 있는 음식" in sec_txt and "주문 시간" in sec_txt, sec_txt.replace("\n", " ")[:80])
     measure(pg, "setup_child")
-    pg.locator("[data-act=invite]").click(); pg.wait_for_timeout(1200)
-    slots = pg.locator(".bm-invite .bm-code__slot").count()
-    step("가족 번호 발급(8자리 표시)", slots == 8, f"칸 {slots}")
-    measure(pg, "invite")
-    pg.locator("[data-act=revokeInvite]").click(); pg.wait_for_timeout(1000)
-    step("가족 번호 지우기", pg.locator(".bm-invite").count() == 0)
+    if pg.locator("section[data-code=ok]").count():   # D41(T048): 계속 쓰는 가족 번호 — 들어가면 바로 보임
+        slots = pg.locator("section[data-code=ok] .bm-code__slot").count()
+        txt = pg.locator("#view").inner_text()
+        step("가족 번호 바로 보임(8자리, D41)", slots == 8, f"칸 {slots}")
+        step("옛 15분·한 번만 문구 없음 + 가족에게만 알려 달라는 안내", not any(w in txt for w in ("15분", "한 번만", "다시 볼 수 없어요")) and "가족에게만 알려 주세요" in txt)
+        step("[번호 복사]·[새 번호로 바꾸기] 버튼", pg.locator("[data-act=copyCode]").count() == 1 and pg.locator("[data-act=rotateCode]").count() == 1)
+        measure(pg, "invite")
+    else:   # 옛 서버(GET …/code 없음): '준비 중' + 옛 15분 번호
+        pg.locator("[data-act=invite]").click(); pg.wait_for_timeout(1200)
+        slots = pg.locator(".bm-invite .bm-code__slot").count()
+        step("가족 번호 발급(8자리 표시, 옛 서버)", slots == 8, f"칸 {slots}")
+        measure(pg, "invite")
+        pg.locator("[data-act=revokeInvite]").click(); pg.wait_for_timeout(1000)
+        step("가족 번호 지우기(옛 서버)", pg.locator(".bm-invite").count() == 0)
     pg.locator("[data-act=unlink]").click(); pg.wait_for_timeout(300); pg.locator("[data-sheet-ok]").click(); pg.wait_for_timeout(1200)
     step("가족에서 빼기(연결 해제)", pg.evaluate("location.hash") == "#/family")
 

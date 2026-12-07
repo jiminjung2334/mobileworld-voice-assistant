@@ -62,3 +62,5 @@
 - T044 | P5 | frontend-engineer | 보호자·주문한 사람 양쪽 배달 현황(D38-2) | IN_PROGRESS | 1 |
 - T045 | P5 | frontend-engineer | 새로고침하면 로그아웃(시연 서버만, D39) | IN_PROGRESS | 1 |
 - T046 | P5 | manager | 어르신 카드 가격 배달비 포함(D40) | DONE(check_senior 20/0) | 1 |
+- T047 | P5 | backend-engineer | 구성원별 계속 쓰는 가족 번호(서버, D41) | IN_PROGRESS | 1 |
+- T048 | P5 | frontend-engineer | 보호자 설정에서 가족 번호 계속 보기(D41) | IN_PROGRESS | 1 |

@@ -230,7 +230,7 @@ function code(role) {
         const real = ROLE_SLOT[r.user.role];
         if (real !== ROLE_SLOT[role]) {
           try { await api("POST", "/api/auth/logout", undefined, ROLE_SLOT[role]); } catch (er) { /* */ }
-          digits = ""; draw(`이 번호는 ${ROLE_NAME[r.user.role]} 기기용이었어요. 보호자에게 새 번호를 받아 ‘${ROLE_NAME[r.user.role]}로 시작’에서 눌러 주세요.`, "err"); return;
+          digits = ""; draw(`이 번호는 ${ROLE_NAME[r.user.role]} 번호예요. ‘${ROLE_NAME[r.user.role]}로 시작’에서 같은 번호를 눌러 주세요.`, "err"); return;
         }
         view.onclick = null;
         location.href = r.user.home_path;

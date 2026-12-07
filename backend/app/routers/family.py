@@ -1,12 +1,12 @@
 """가족 API: 구성원 관리(보호자), 초대 번호, 연결 동의·해제(구성원 본인). 소유: backend-engineer."""
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Header, Request
 from pydantic import BaseModel, ConfigDict
 
 from ..core import deps
 from ..core.deps import Actor
-from ..services import family
+from ..services import family, family_codes
 
 router = APIRouter(prefix="/api", tags=["family"])
 guardian = deps.require_roles("guardian")
@@ -67,6 +67,18 @@ def issue_invite(member_id: int, request: Request, conn=Depends(deps.get_db), ac
 @router.delete("/family/members/{member_id}/invite")
 def revoke_invite(member_id: int, conn=Depends(deps.get_db), actor: Actor = Depends(guardian)):
     return {"ok": True, "revoked": family.revoke_invite(conn, actor, member_id)}
+
+
+# ---- 구성원별로 계속 쓰는 가족 번호(D41, T047)
+@router.get("/family/members/{member_id}/code")
+def get_family_code(member_id: int, request: Request, conn=Depends(deps.get_db), actor: Actor = Depends(guardian)):
+    return family_codes.get_code(conn, request.app.state.settings, actor, member_id)
+
+
+@router.post("/family/members/{member_id}/code/rotate")
+def rotate_family_code(member_id: int, request: Request, idem: str | None = Header(None, alias="Idempotency-Key"),
+                       conn=Depends(deps.get_db), actor: Actor = Depends(guardian)):
+    return family_codes.rotate_code(conn, request.app.state.settings, actor, member_id, idem)
 
 
 @router.get("/family/members/{member_id}/sessions")

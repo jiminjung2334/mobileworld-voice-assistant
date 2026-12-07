@@ -1,0 +1,140 @@
+{
+ "mode": "d41",
+ "steps": [
+  {
+   "step": "데모 계정 목록 200",
+   "ok": true,
+   "detail": "200"
+  },
+  {
+   "step": "보호자 이정민 데모 로그인",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "step": "연결·기기 탭: 김순자 가족 번호 8칸 보임",
+   "ok": true,
+   "detail": "칸 8"
+  },
+  {
+   "step": "화면 번호 = 서버 번호(GET …/code), reusable",
+   "ok": true,
+   "detail": "같음"
+  },
+  {
+   "step": "옛 문구(15분·한 번만·다시 볼 수 없어요) 없음",
+   "ok": true,
+   "detail": "[]"
+  },
+  {
+   "step": "위험 안내 문구 보임",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "step": "[번호 복사]·[새 번호로 바꾸기] 버튼",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "step": "[번호 복사] → 클립보드에 같은 번호, 알림",
+   "ok": true,
+   "detail": "알림 '가족 번호를 복사했어요' · 클립보드 같음"
+  },
+  {
+   "step": "탭 다시 열어도 같은 번호",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "step": "그 번호로 어르신 칸 입장(김순자)",
+   "ok": true,
+   "detail": "/senior/ · 200 김순자 "
+  },
+  {
+   "step": "새로고침 → 모든 칸 로그아웃(D39)",
+   "ok": true,
+   "detail": "{\"app\": 401, \"guardian\": 401, \"senior\": 401, \"child\": 401, \"merchant\": 401, \"admin\": 401}"
+  },
+  {
+   "step": "같은 번호로 다시 입장(여러 번 쓰기)",
+   "ok": true,
+   "detail": "/senior/ · 200 김순자 "
+  },
+  {
+   "step": "보호자 다시 데모 로그인",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "step": "확인 창: '옛 번호로는 더 이상 들어올 수 없어요'",
+   "ok": true,
+   "detail": "새 번호로 바꿀까요?  옛 번호로는 더 이상 들어올 수 없어요. 새 번호를 가족에게 다시 알려 주세요.  새"
+  },
+  {
+   "step": "바꾸기 → 화면에 새 번호(옛 번호와 다름, 서버와 같음)",
+   "ok": true,
+   "detail": "다름·같음"
+  },
+  {
+   "step": "옛 번호로 입장 실패(오류 문구)",
+   "ok": true,
+   "detail": "401 '번호가 맞지 않아요. 보호자에게 번호를 물어봐 주세요.'"
+  },
+  {
+   "step": "새 번호로 입장 성공",
+   "ok": true,
+   "detail": "200 김순자"
+  },
+  {
+   "step": "보호자 다시 데모 로그인(아이 확인용)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "step": "아이 연결·기기 탭: 번호 8칸 + '아이 화면에는 보여 주지 않아요'",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "step": "아이 화면(/child/)에 아이 가족 번호 없음",
+   "ok": true,
+   "detail": ""
+  }
+ ],
+ "js_errors": [],
+ "api_status": {
+  "401 GET /api/me": 23,
+  "401 POST /api/auth/invite/redeem": 1
+ },
+ "pages": {
+  "link_senior": {
+   "scroll": [
+    390,
+    390
+   ],
+   "h_scroll": false
+  },
+  "senior_home_1": {
+   "scroll": [
+    390,
+    390
+   ],
+   "h_scroll": false
+  },
+  "link_after_rotate": {
+   "scroll": [
+    390,
+    390
+   ],
+   "h_scroll": false
+  },
+  "child_home": {
+   "scroll": [
+    390,
+    390
+   ],
+   "h_scroll": false
+  }
+ }
+}

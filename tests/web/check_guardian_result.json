@@ -224,7 +224,7 @@
   {
    "step": "가족 추가 → 가족 상세(연결 탭)",
    "ok": true,
-   "detail": "#/member/8?tab=link&setup=1"
+   "detail": "#/member/6?tab=link&setup=1"
   },
   {
    "step": "아이 유형별 설정 순서(허용 메뉴·알레르기·주문 시간)",
@@ -232,12 +232,17 @@
    "detail": "아이 설정 순서 가족 번호로 기기 연결 아이 기기에서 번호를 넣으면 바로 연결돼요 고를 수 있는 음식 고른 음식만 아이 화면에 보여요 알레르기 "
   },
   {
-   "step": "가족 번호 발급(8자리 표시)",
+   "step": "가족 번호 바로 보임(8자리, D41)",
    "ok": true,
    "detail": "칸 8"
   },
   {
-   "step": "가족 번호 지우기",
+   "step": "옛 15분·한 번만 문구 없음 + 가족에게만 알려 달라는 안내",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "step": "[번호 복사]·[새 번호로 바꾸기] 버튼",
    "ok": true,
    "detail": ""
   },
@@ -324,7 +329,7 @@
   {
    "step": "승인 → 결제 또는 주문 화면",
    "ok": true,
-   "detail": "#/order/ord_ApQKR26vpLb0ABfF"
+   "detail": "#/order/ord_u0pLUKFZXu7XpZtk"
   },
   {
    "step": "어르신 도움 요청 → 보호자 홈에 보임",
@@ -349,7 +354,7 @@
   {
    "step": "어르신 대신 주문 넣기",
    "ok": true,
-   "detail": "#/pay/ord_5rNYrYTFzxOrXHrc "
+   "detail": "#/pay/ord_EssygLjhk1iHuMbN "
   },
   {
    "step": "지출 탭: 숫자 타일",

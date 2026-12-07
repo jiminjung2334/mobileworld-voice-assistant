@@ -1,6 +1,6 @@
 # 03. 밥마중 플랫폼(v6) API 계약
 
-- 작업: T016 · 소유: **backend-engineer**(이 문서는 소유자만 고친다. 바꿀 것은 `docs/agents/change_requests.md` 에 한 줄) · 작성일: 2026-12-04 · 버전 0.3(T033 통합 수정 2026-12-05: 모든 절 구현, 변경 요청 반영 — 절마다 "T033 반영" 줄)
+- 작업: T016 · 소유: **backend-engineer**(이 문서는 소유자만 고친다. 바꿀 것은 `docs/agents/change_requests.md` 에 한 줄) · 작성일: 2026-12-04 · 버전 0.3(T033 통합 수정 2026-12-05: 모든 절 구현, 변경 요청 반영 — 절마다 "T033 반영" 줄) · 2026-12-07 T047: 6절 구성원별 가족 번호(D41)
 - 반영한 결정: D05·D09~D13, **D16~D28**(취소 규칙, 한도 기본값, 세션 길이, 서비스 지역, candidate 공개, 공유 범위 설정 없음, 화면 역할 분리). 요구사항 번호는 `docs/01_product_requirements.md`(FR-001~165).
 - 화면 담당은 이 문서만 보고 만든다. 구조·권한 표·상태 기계는 `docs/03_architecture.md`, 표 구조는 `backend/app/db/schema.sql`.
 - 상태 표시: **[구현]** 지금 서버에 있고 테스트가 있다 / **[계약]** 모양만 정했다. 담당자가 만들기 전에는 **404** 다(가짜 응답 없음).
@@ -108,7 +108,9 @@
 **FamilyLink**(구성원 본인이 보는 연결) `{id, status, member_role, guardian_title?, guardians: [{display_name}], needs_consent, can_unlink, monitoring_notice}`
 - `monitoring_notice: true`(연결이 active)면 화면에 "보호자가 주문 내역을 볼 수 있어요"를 보인다(아동 UX T-14, 어르신 화면도 같다). `can_unlink`: 어르신은 true, 아동은 false.
 
-**Invite** `{code, code_display, expires_at, ttl_sec, single_use: true}` — `code` 는 숫자 8자리, 이 응답에서 **한 번만** 보인다.
+**Invite** `{code, code_display, expires_at, ttl_sec, single_use: true}` — `code` 는 숫자 8자리, 이 응답에서 **한 번만** 보인다. (예전 15분·1회용 번호. 호환을 위해 남는다 — 화면은 아래 FamilyCode 를 쓴다, D41)
+
+**FamilyCode**(D41, T047) `{code, code_display, created_at, reusable: true}` — 구성원마다 하나씩 **계속 쓰는** 숫자 8자리 번호. 보호자는 언제든 다시 볼 수 있고, 여러 번 넣어도 된다. 바꾸면 옛 번호는 바로 못 쓴다.
 
 **UiSettings** `{font_scale, button_scale, voice_rate, voice_enabled, voice_autoplay, updated_at?}` — 허용 값은 7절.
 
@@ -288,7 +290,7 @@ get_order(conn, order_id) / get_order_by_public_id(conn, "ord_…") / history(co
 | `GET /api/auth/sessions` | 로그인 | — | `{sessions: [Session]}` | |
 | `DELETE /api/auth/sessions/{id}` | 로그인 | — | `{ok}` 그 기기 로그아웃 | 404(내 것이 아님) |
 | `POST /api/auth/password` | 비밀번호가 있는 계정 | `{current_password, new_password}` | `{ok, revoked_other_sessions}` 다른 기기는 모두 로그아웃 | 400 `wrong_password` / `invalid_password`, 403 `no_password_account` |
-| `POST /api/auth/invite/redeem` | 누구나(어르신·아이 기기) | `{code}` 숫자 8자리(띄어쓰기 허용). 헤더 `X-BM-Slot` 권장 | **Me** + `family_link: FamilyLink` + 쿠키(기기 세션). 쿠키 칸(slot)은 요청한 slot — 번호가 가리키는 구성원의 역할(`senior`/`child`)과 같아야 한다 | 400 `invite_code_format`, 401 `invite_code_invalid`(틀림·만료·이미 씀을 구분하지 않음), **409 `invite_wrong_slot`**(slot 이 구성원 역할과 다름 — 번호는 쓰지 않고 남는다. `error.member_role` 로 맞는 화면을 알려 준다. T033), 429 `rate_limited` |
+| `POST /api/auth/invite/redeem` | 누구나(어르신·아이 기기) | `{code}` 숫자 8자리(띄어쓰기 허용) — **가족 번호(D41, 여러 번 사용)** 또는 예전 15분 초대 번호. 헤더 `X-BM-Slot` 권장 | **Me** + `family_link: FamilyLink` + 쿠키(기기 세션). 쿠키 칸(slot)은 요청한 slot — 번호가 가리키는 구성원의 역할(`senior`/`child`)과 같아야 한다 | 400 `invite_code_format`, 401 `invite_code_invalid`(틀림·만료·이미 씀·바뀐 가족 번호를 구분하지 않음), **409 `invite_wrong_slot`**(slot 이 구성원 역할과 다름 — 번호는 쓰지 않고 남는다. `error.member_role` 로 맞는 화면을 알려 준다. T033), 429 `rate_limited` |
 | `GET /api/auth/demo-accounts` | 누구나 | — | `{accounts: [{user_id, role, display_name, child_age_band?, home_path}], notice}` | 404(데모 로그인이 꺼져 있을 때) |
 | `POST /api/auth/demo-login` | 누구나 | `{user_id}` | **Me** + 쿠키(`session.kind="demo"`, 12시간 안 쓰면·24시간 지나면 끝) | 404(꺼져 있음 / 데모 계정 아님 / 운영자 데모가 꺼져 있음) |
 | `GET /api/me` | 로그인 | — | **Me** | 401 |
@@ -297,7 +299,7 @@ get_order(conn, order_id) / get_order_by_public_id(conn, "ord_…") / history(co
 - 가입 규칙: 아이디는 영어 소문자·숫자 4~20자(대문자는 소문자로 바꿔 받음), 비밀번호 8자 이상·아이디와 다르게, 약관·개인정보 동의 둘 다 필요(동의 시각·문서 버전 저장 — PR-10).
 - **가입할 수 없는 역할**: 아동(보호자가 6절로 만든다), 음식점(12절 입점 신청), 운영자(서버 환경 변수로만).
 - 로그인 시도 제한: 10분 안에 같은 아이디+접속 주소 5회 / 같은 아이디 20회 / 같은 접속 주소 30회 실패 → 429. 풀릴 때까지 남은 초는 `retry_after_sec`.
-- 초대 번호 시도 제한(T033, 보안 S-02): 접속 주소당 5회/10분 실패 → 429. **서비스 전체로는 막지 않는다**(막으면 공격자가 모든 가족의 연결을 막을 수 있다). 대신 전체 실패가 10분에 60회에 닿으면 운영자에게 `admin.alert`(`payload.kind: "invite_guessing"`)를 한 번 보낸다. 번호는 8자리·15분·1회용.
+- 초대 번호 시도 제한(T033, 보안 S-02): 접속 주소당 5회/10분 실패 → 429. **서비스 전체로는 막지 않는다**(막으면 공격자가 모든 가족의 연결을 막을 수 있다). 대신 전체 실패가 10분에 60회에 닿으면 운영자에게 `admin.alert`(`payload.kind: "invite_guessing"`)를 한 번 보낸다. 이 한도는 가족 번호(D41)와 초대 번호에 똑같이 적용된다(T047, 한도 값은 그대로).
 - 접속 주소: `BM_TRUST_PROXY_HEADERS=1`(터널 뒤)일 때만 `CF-Connecting-IP`, 없으면 `X-Forwarded-For` 의 **마지막 값**(가장 가까운 프록시가 붙인 값)을 쓴다. 앞쪽 값(클라이언트가 적는 값)은 믿지 않는다. 꺼져 있으면 실제 접속 주소.
 - 어르신 화면의 가입 고지: 공개 베타는 데모·합성 데이터만(PR-01). 화면에 "시연용이에요. 실제 정보를 넣지 마세요"를 보인다.
 - 세션 유지 시간(D19, 환경 변수로 바꿀 수 있음): 어르신·아이 기기 **30일**(쓸 때마다 다시 30일. 보호자가 언제든 끊을 수 있고, 계속 써도 365일 뒤에는 번호를 다시 받는다) / 보호자·일반 **14일** / 음식점·운영자 **12시간**.
@@ -319,6 +321,8 @@ get_order(conn, order_id) / get_order_by_public_id(conn, "ord_…") / history(co
 | `DELETE /api/family/members/{member_id}` | guardian | — | `{ok}` 연결 해제 + 그 구성원 기기 모두 로그아웃 | 404 |
 | `POST /api/family/members/{member_id}/invite` | guardian | — | 201 `{invite: Invite}` 전에 만든 안 쓴 번호는 무효 | 404 |
 | `DELETE /api/family/members/{member_id}/invite` | guardian | — | `{ok, revoked}` | 404 |
+| `GET /api/family/members/{member_id}/code` | guardian(본인 가족) | — | **FamilyCode** `{code, code_display, created_at, reusable: true}`. 번호가 아직 없으면 새로 만들어 준다. 몇 번 불러도 같은 번호(바꾸기 전까지). 조회마다 감사 기록 `family.code.view` | 404(다른 가족·없는 구성원·연결 끝남), 403(보호자 아님) |
+| `POST /api/family/members/{member_id}/code/rotate` | guardian(본인 가족) | 헤더 `Idempotency-Key` **필수**, 본문 없음 | 200 **FamilyCode**(새 번호). 옛 번호는 그 순간부터 401. 같은 키로 다시 보내면 또 바꾸지 않고 지금 번호를 돌려준다. 감사 기록 `family.code.rotate` | 400 `idempotency_key_required`, 404, 403, 422 `idempotency_key_reused` |
 | `GET /api/family/members/{member_id}/sessions` | guardian | — | `{sessions: [Session]}` 구성원의 연결된 기기 | 404 |
 | `DELETE /api/family/members/{member_id}/sessions` | guardian | — | `{ok, revoked}` 구성원 기기 모두 로그아웃 | 404 |
 
@@ -331,7 +335,15 @@ get_order(conn, order_id) / get_order_by_public_id(conn, "ord_…") / history(co
 | `POST /api/me/family-links/{id}/decline` | senior | — | `{ok}` | 403, 404 |
 | `POST /api/me/family-links/{id}/unlink` | senior | — | `{ok}` 그 순간부터 보호자 접근이 막힌다 | 403, 404 |
 
-- 흐름: 보호자 가입 → `POST members`(프로필) → `POST invite`(번호 8자리·15분·1회용) → 구성원 기기에서 `invite/redeem` → **어르신**: `pending_consent`, 화면이 "○○님이 가족으로 연결하려고 해요. 연결하면 ○○님이 주문 내역을 볼 수 있어요"를 알리고 `accept` 또는 `decline` / **아동**: 바로 `active`(보호자 동의는 프로필을 만들 때 기록).
+- **가족 번호(D41, T047 — 2026-12-07)**: 구성원마다 계속 쓰는 번호 하나. 기존 "15분·한 번만"(T013) 규칙을 대체한다(예전 `POST invite` 는 호환용으로 남지만 화면은 `GET code`·`code/rotate` 만 쓴다).
+  - 같은 번호로 `invite/redeem` 을 몇 번이든 하면 그때마다 그 구성원의 기기 세션이 새로 생긴다(새로고침 로그아웃 D39 뒤 다시 들어오기). 처음 넣을 때만 상태가 바뀐다(어르신 `invited → pending_consent`, 아이 `→ active`).
+  - `family.device_linked` 이벤트는 넣을 때마다 보호자에게 가지만, **알림함 알림(notify)은 처음 연결될 때만**(되풀이 입장마다 알림이 쌓이지 않게).
+  - 같은 시점에 다른 구성원의 가족 번호·열린 초대 번호와 같은 번호는 나오지 않는다.
+  - 저장: 번호 원문은 DB 에 없다. `family_codes.code_hmac`(찾기용 HMAC) + `code_enc`(BM_SECRET_KEY 에서 파생한 키로 암호화, 표준 라이브러리). 바뀌거나 무효가 된 번호는 암호문을 지운다. 멱등키 저장 응답에도 번호 대신 `code_id` 만. 서버 비밀값이 바뀌면 옛 번호는 못 쓰고, 보호자가 다음에 볼 때 새 번호가 만들어진다.
+  - 연결이 끝나면(어르신이 끊음·거절, 보호자가 구성원 삭제) 번호도 무효. 감사 기록: `family.code.create`·`view`·`rotate`·`redeem`·`redeem_fail`(`detail.reason`: `no_match`·`format`·`wrong_slot`·`rate_limited`) — 번호 값은 남기지 않는다.
+  - 위험(D41, CEO 감수): 번호를 아는 사람은 누구나 그 구성원 화면으로 들어올 수 있다 → 보호자 화면에 쉬운 말로 알린다(T048). 시도 제한은 접속 주소당 5회/10분 그대로.
+  - 데모(`BM_DEMO_SEED=1`): 데모 구성원 4명(김순자·박영호·하늘·별)은 시드가 번호를 미리 만든다. 번호는 데모 보호자 화면에서 `GET code` 로 본다.
+- 흐름: 보호자 가입 → `POST members`(프로필) → `GET code`(가족 번호) 또는 예전 `POST invite`(8자리·15분·1회용) → 구성원 기기에서 `invite/redeem` → **어르신**: `pending_consent`, 화면이 "○○님이 가족으로 연결하려고 해요. 연결하면 ○○님이 주문 내역을 볼 수 있어요"를 알리고 `accept` 또는 `decline` / **아동**: 바로 `active`(보호자 동의는 프로필을 만들 때 기록).
 - 연결이 `active` 가 아니면 보호자는 구성원의 주문·건강·메모리·지출을 볼 수 없다(PR-12, 403 `link_not_active`). 어르신은 언제든 끊을 수 있다(PR-14).
 - **항목별 공유 범위를 끄고 켜는 기능은 없다(D27, CEO 결정).** 연결되면 보호자는 그 구성원의 주문 내역을 그대로 본다. 대신 ① 연결 전에 그 사실을 알리고 본인이 받아들여야 하고 ② 연결 중에는 `monitoring_notice` 로 화면에 계속 알리고 ③ 보호자가 본 일은 접근 기록에 남아 본인이 볼 수 있고(17절) ④ 언제든 끊을 수 있다. (요구사항 PR-13·FR-115 의 "항목별 공유 설정"은 이 결정으로 제외됐다.)
 - 아동 프로필에는 이름(별명 가능)·연령대만 있다. 생년월일·연락처·주소 칸은 없다(PR-01).
@@ -897,7 +909,7 @@ T033 반영(변경 요청 T028)
 |---|---|---|
 | FR-002 | 필수 동의 없이 가입 | 400 `invalid_signup` (`fields.agree`) [구현] |
 | FR-004·005 | 틀린 로그인 / 여러 번 실패 | 401 `login_failed` / 429 `rate_limited` [구현] |
-| FR-006 | 만료·이미 쓴 초대 번호 / 연속 오입력 | 401 `invite_code_invalid` / 429 `rate_limited` [구현] |
+| FR-006 | 만료·이미 쓴 초대 번호, 바꾼 뒤의 옛 가족 번호(D41) / 연속 오입력 | 401 `invite_code_invalid` / 429 `rate_limited` [구현] |
 | FR-009 | 아동 세션이 프로필·설정을 바꿈 | 403 `child_cannot_change` 또는 `forbidden_role` [구현] |
 | FR-010 | 데모 스위치가 꺼졌는데 데모 로그인 | 404 `not_found` [구현] |
 | FR-013 | 서비스 지역 밖 주소로 배달 주문 | 409 `out_of_service_area` |
