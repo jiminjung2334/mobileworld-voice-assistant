@@ -1,0 +1,297 @@
+{
+ "mode": "demo-on",
+ "steps": [
+  {
+   "step": "시연 서버: demo-accounts 200",
+   "ok": true,
+   "detail": "200"
+  },
+  {
+   "step": "[guardian] 로그인 뒤 홈 /guardian/ 열림(/api/me 200, 로그인 화면 아님)",
+   "ok": true,
+   "detail": "/guardian/#/orders"
+  },
+  {
+   "step": "[guardian] 새로고침 → 모든 칸 로그아웃(401 6/6)",
+   "ok": true,
+   "detail": "{\"app\": 401, \"guardian\": 401, \"senior\": 401, \"child\": 401, \"merchant\": 401, \"admin\": 401}"
+  },
+  {
+   "step": "[guardian] 새로고침 → 처음 화면 /?role=guardian#/login/guardian",
+   "ok": true,
+   "detail": "/?role=guardian#/login/guardian"
+  },
+  {
+   "step": "[guardian] 새로고침 뒤 로그인 확인 200 없음(깜빡임 없음)",
+   "ok": true,
+   "detail": "[('app', 401), ('guardian', 401), ('senior', 401), ('child', 401), ('merchant', 401), ('admin', 401), ('app', 401), ('guardian', 401), ('senior', 401), ('child', 401), ('merchant', 401), ('admin', 401)]"
+  },
+  {
+   "step": "[guardian] 처음 화면 보임(가림 풀림)",
+   "ok": true,
+   "detail": "visible"
+  },
+  {
+   "step": "[guardian] 새로고침이 아닌 이동은 로그인 유지",
+   "ok": true,
+   "detail": "/guardian/"
+  },
+  {
+   "step": "[senior] 로그인 뒤 홈 /senior/ 열림(/api/me 200, 로그인 화면 아님)",
+   "ok": true,
+   "detail": "/senior/"
+  },
+  {
+   "step": "[senior] 새로고침 → 모든 칸 로그아웃(401 6/6)",
+   "ok": true,
+   "detail": "{\"app\": 401, \"guardian\": 401, \"senior\": 401, \"child\": 401, \"merchant\": 401, \"admin\": 401}"
+  },
+  {
+   "step": "[senior] 새로고침 → 처음 화면 /?role=senior#/code/senior",
+   "ok": true,
+   "detail": "/?role=senior#/code/senior"
+  },
+  {
+   "step": "[senior] 새로고침 뒤 로그인 확인 200 없음(깜빡임 없음)",
+   "ok": true,
+   "detail": "[('app', 401), ('guardian', 401), ('senior', 401), ('child', 401), ('merchant', 401), ('admin', 401), ('app', 401), ('guardian', 401), ('senior', 401), ('child', 401), ('merchant', 401), ('admin', 401)]"
+  },
+  {
+   "step": "[senior] 처음 화면 보임(가림 풀림)",
+   "ok": true,
+   "detail": "visible"
+  },
+  {
+   "step": "[senior] 새로고침이 아닌 이동은 로그인 유지",
+   "ok": true,
+   "detail": "/senior/"
+  },
+  {
+   "step": "[child] 로그인 뒤 홈 /child/ 열림(/api/me 200, 로그인 화면 아님)",
+   "ok": true,
+   "detail": "/child/"
+  },
+  {
+   "step": "[child] 새로고침 → 모든 칸 로그아웃(401 6/6)",
+   "ok": true,
+   "detail": "{\"app\": 401, \"guardian\": 401, \"senior\": 401, \"child\": 401, \"merchant\": 401, \"admin\": 401}"
+  },
+  {
+   "step": "[child] 새로고침 → 처음 화면 /?role=child#/code/child",
+   "ok": true,
+   "detail": "/?role=child#/code/child"
+  },
+  {
+   "step": "[child] 새로고침 뒤 로그인 확인 200 없음(깜빡임 없음)",
+   "ok": true,
+   "detail": "[('app', 401), ('guardian', 401), ('senior', 401), ('child', 401), ('merchant', 401), ('admin', 401), ('app', 401), ('guardian', 401), ('senior', 401), ('child', 401), ('merchant', 401), ('admin', 401)]"
+  },
+  {
+   "step": "[child] 처음 화면 보임(가림 풀림)",
+   "ok": true,
+   "detail": "visible"
+  },
+  {
+   "step": "[child] 새로고침이 아닌 이동은 로그인 유지",
+   "ok": true,
+   "detail": "/child/"
+  },
+  {
+   "step": "[app] 로그인 뒤 홈 /app/ 열림(/api/me 200, 로그인 화면 아님)",
+   "ok": true,
+   "detail": "/app/"
+  },
+  {
+   "step": "[app] 새로고침 → 모든 칸 로그아웃(401 6/6)",
+   "ok": true,
+   "detail": "{\"app\": 401, \"guardian\": 401, \"senior\": 401, \"child\": 401, \"merchant\": 401, \"admin\": 401}"
+  },
+  {
+   "step": "[app] 새로고침 → 처음 화면 /?role=general#/login/general",
+   "ok": true,
+   "detail": "/?role=general#/login/general"
+  },
+  {
+   "step": "[app] 새로고침 뒤 로그인 확인 200 없음(깜빡임 없음)",
+   "ok": true,
+   "detail": "[('app', 401), ('guardian', 401), ('senior', 401), ('child', 401), ('merchant', 401), ('admin', 401), ('app', 401), ('guardian', 401), ('senior', 401), ('child', 401), ('merchant', 401), ('admin', 401)]"
+  },
+  {
+   "step": "[app] 처음 화면 보임(가림 풀림)",
+   "ok": true,
+   "detail": "visible"
+  },
+  {
+   "step": "[app] 새로고침이 아닌 이동은 로그인 유지",
+   "ok": true,
+   "detail": "/app/"
+  },
+  {
+   "step": "[merchant] 로그인 뒤 홈 /merchant/ 열림(/api/me 200, 로그인 화면 아님)",
+   "ok": true,
+   "detail": "/merchant/#orders"
+  },
+  {
+   "step": "[merchant] 새로고침 → 모든 칸 로그아웃(401 6/6)",
+   "ok": true,
+   "detail": "{\"app\": 401, \"guardian\": 401, \"senior\": 401, \"child\": 401, \"merchant\": 401, \"admin\": 401}"
+  },
+  {
+   "step": "[merchant] 새로고침 → 처음 화면 /merchant/",
+   "ok": true,
+   "detail": "/merchant/"
+  },
+  {
+   "step": "[merchant] 새로고침 뒤 로그인 확인 200 없음(깜빡임 없음)",
+   "ok": true,
+   "detail": "[('merchant', 401), ('merchant', 401), ('app', 401), ('guardian', 401), ('senior', 401), ('child', 401), ('merchant', 401), ('admin', 401)]"
+  },
+  {
+   "step": "[merchant] 처음 화면 보임(가림 풀림)",
+   "ok": true,
+   "detail": "visible"
+  },
+  {
+   "step": "[merchant] 새로고침이 아닌 이동은 로그인 유지",
+   "ok": true,
+   "detail": "/merchant/#orders"
+  },
+  {
+   "step": "[admin] 로그인 뒤 홈 /admin/ 열림(/api/me 200, 로그인 화면 아님)",
+   "ok": true,
+   "detail": "/admin/#metrics"
+  },
+  {
+   "step": "[admin] 새로고침 → 모든 칸 로그아웃(401 6/6)",
+   "ok": true,
+   "detail": "{\"app\": 401, \"guardian\": 401, \"senior\": 401, \"child\": 401, \"merchant\": 401, \"admin\": 401}"
+  },
+  {
+   "step": "[admin] 새로고침 → 처음 화면 /admin/",
+   "ok": true,
+   "detail": "/admin/"
+  },
+  {
+   "step": "[admin] 새로고침 뒤 로그인 확인 200 없음(깜빡임 없음)",
+   "ok": true,
+   "detail": "[('admin', 401), ('admin', 401), ('app', 401), ('guardian', 401), ('senior', 401), ('child', 401), ('merchant', 401), ('admin', 401)]"
+  },
+  {
+   "step": "[admin] 처음 화면 보임(가림 풀림)",
+   "ok": true,
+   "detail": "visible"
+  },
+  {
+   "step": "[admin] 새로고침이 아닌 이동은 로그인 유지",
+   "ok": true,
+   "detail": "/admin/#metrics"
+  },
+  {
+   "step": "[시작] 들어와 있는 계정 2개 보임",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "step": "[시작] 새로고침 → 모든 칸 로그아웃, 주소 /, 들어와 있는 계정 없음",
+   "ok": true,
+   "detail": "/ {\"app\": 401, \"guardian\": 401, \"senior\": 401, \"child\": 401, \"merchant\": 401, \"admin\": 401}"
+  },
+  {
+   "step": "[나란히] 첫 방문 → 두 칸 로그아웃(자동 데모 로그인 없음)",
+   "ok": true,
+   "detail": "{\"app\": 401, \"guardian\": 401, \"senior\": 401, \"child\": 401, \"merchant\": 401, \"admin\": 401}"
+  },
+  {
+   "step": "[나란히] 첫 방문 → 왼쪽 보호자 로그인, 오른쪽 어르신 가족 번호",
+   "ok": true,
+   "detail": "/?role=guardian#/login/guardian | /?role=senior#/code/senior"
+  },
+  {
+   "step": "[나란히] 버튼 → 두 칸 로그인(이정민·김순자), 칸 화면 /guardian/·/senior/",
+   "ok": true,
+   "detail": "이정민, 김순자 | /guardian/ | /senior/"
+  },
+  {
+   "step": "[나란히] 버튼 뒤 토글 어린이 → 하늘로 들어감",
+   "ok": true,
+   "detail": "하늘 /guardian/ | /child/"
+  },
+  {
+   "step": "[나란히] 새로고침 → 모든 칸 로그아웃",
+   "ok": true,
+   "detail": "{\"app\": 401, \"guardian\": 401, \"senior\": 401, \"child\": 401, \"merchant\": 401, \"admin\": 401}"
+  },
+  {
+   "step": "[나란히] 새로고침 → 왼쪽 보호자 로그인, 오른쪽 어린이 시작(가족 번호)",
+   "ok": true,
+   "detail": "/?role=guardian#/login/guardian | /?role=child#/code/child"
+  },
+  {
+   "step": "[나란히] 다시 버튼 → 이정민·하늘",
+   "ok": true,
+   "detail": "/guardian/ | /child/"
+  }
+ ],
+ "js_errors": [],
+ "api_status": {
+  "401 GET /api/me": 181
+ },
+ "pages": {
+  "guardian_after_reload": {
+   "scroll": [
+    390,
+    390
+   ],
+   "h_scroll": false
+  },
+  "senior_after_reload": {
+   "scroll": [
+    390,
+    390
+   ],
+   "h_scroll": false
+  },
+  "child_after_reload": {
+   "scroll": [
+    390,
+    390
+   ],
+   "h_scroll": false
+  },
+  "app_after_reload": {
+   "scroll": [
+    390,
+    390
+   ],
+   "h_scroll": false
+  },
+  "merchant_after_reload": {
+   "scroll": [
+    390,
+    390
+   ],
+   "h_scroll": false
+  },
+  "admin_after_reload": {
+   "scroll": [
+    390,
+    390
+   ],
+   "h_scroll": false
+  },
+  "index_after_reload": {
+   "scroll": [
+    390,
+    390
+   ],
+   "h_scroll": false
+  },
+  "split_after_reload": {
+   "scroll": [
+    1440,
+    1440
+   ],
+   "h_scroll": false
+  }
+ }
+}

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ko" data-mode="general" data-font-scale="md" data-button-scale="md">
+<html lang="ko" data-mode="general" data-font-scale="md" data-button-scale="md" data-reload-reset="manual">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -11,6 +11,7 @@
 <link rel="stylesheet" href="/shared/components.css">
 <link rel="stylesheet" href="/app/app.css">
 <script src="/shared/api.js"></script>
+<script src="/shared/session-guard.js"></script>
 <style>
 /* D37 시연용 나란히 보기: 세로 2분할(왼쪽 보호자, 오른쪽 어르신 또는 어린이). 화면은 휴대폰 크기(390×844)로 그리고 창 높이에 맞춰 키우거나 줄인다.
    역할마다 다른 로그인 칸(X-BM-Slot)을 써서 한 브라우저에서 같이 로그인된다. 폭 < 820 이면 위아래로 쌓는다. */
@@ -43,7 +44,7 @@ html, body { overflow-x: hidden; }
 <p class="bm-teststrip" id="teststrip">테스트 서비스예요. 실제 결제와 배달은 이루어지지 않아요.</p>
 <header class="sp-head" id="head">
   <div class="sp-head__title"><h1 class="bm-h1">보호자·어르신 나란히 보기</h1>
-    <p class="bm-caption" id="note">한 브라우저에서 역할마다 따로 로그인돼요. 한쪽에서 주문·승인을 하면 다른 화면이 몇 초 안에(3초마다 확인) 바뀌어요.</p></div>
+    <p class="bm-caption" id="note">한 브라우저에서 역할마다 따로 로그인돼요. 한쪽에서 주문·승인을 하면 다른 화면이 몇 초 안에(3초마다 확인) 바뀌어요. 새로고침하면 두 화면 모두 로그아웃돼요 — 위 버튼으로 들어가요.</p></div>
   <div class="sp-tools">
     <button type="button" class="bm-btn bm-btn--primary bm-btn--sm" id="demo-all">데모 계정으로 두 화면 열기</button>
     <button type="button" class="bm-btn bm-btn--sm" id="reload">새로 고침</button>
@@ -60,7 +61,9 @@ html, body { overflow-x: hidden; }
 <script type="module">
 import { BM, html, notice, errMsg, setBusy, $, $$ } from "/app/bm-ui.js";
 /* 오른쪽 칸: 어르신(기본) 또는 어린이. 주소 #senior / #child 로도 연다.
-   들어와 있지 않은 칸은 데모 계정으로 자동 로그인(이름으로 먼저 찾고, 없으면 그 역할의 첫 데모 계정). */
+   D39(T045): 시연 서버(데모 로그인 켜짐)에서는 들어올 때·새로고침할 때 모든 칸을 로그아웃하고 두 칸을 처음 화면으로 연다.
+   자동 데모 로그인은 하지 않는다. '데모 계정으로 두 화면 열기' 버튼을 누른 뒤에만 데모로 들어가고(이름으로 먼저 찾고, 없으면 그 역할의 첫 데모 계정),
+   그 뒤 오른쪽 칸을 바꾸면 바뀐 역할도 데모로 들어간다. 정식 서버(데모 로그인 꺼짐)에서는 로그인을 건드리지 않는다. */
 const RIGHT = {
   senior: { src: "/senior/", cap: "어르신 화면", sub: "부모님이 보는 화면", word: "어르신", name: "김순자" },
   child: { src: "/child/", cap: "어린이 화면", sub: "아이가 보는 화면", word: "어린이", name: "하늘" },
@@ -68,6 +71,7 @@ const RIGHT = {
 const GUARDIAN_NAME = "이정민";
 const whoFromHash = () => (location.hash.replace(/^#\/?/, "") === "child" ? "child" : "senior");
 let who = whoFromHash();
+let demoOn = false;   // 이 화면에서 버튼으로 데모 로그인을 했는가
 
 function fit() {
   const W = window.innerWidth, H = window.innerHeight;
@@ -92,9 +96,12 @@ function paintPick() {
   document.title = "밥마중 — " + t;
   $(".sp-head__title .bm-h1").textContent = t;
 }
-function load(which = "both") {
-  if (which !== "right") $("#f-guardian").src = "/guardian/";
-  $("#f-right").src = RIGHT[who].src;
+/* 들어와 있는 칸은 그 역할 홈, 아니면 처음 화면(보호자 로그인 / 어르신·어린이 가족 번호)을 연다(D39). */
+const START = { guardian: "/?role=guardian", senior: "/?role=senior", child: "/?role=child" };
+async function load(which = "both") {
+  const [g, r] = await Promise.all([which !== "right" ? loggedIn("guardian") : null, loggedIn(who)]);
+  if (which !== "right") $("#f-guardian").src = g ? "/guardian/" : START.guardian;
+  $("#f-right").src = r ? RIGHT[who].src : START[who];
 }
 async function demoLogin(roles) {
   const r = await BM.api("GET", "/api/auth/demo-accounts", undefined, { slot: "app", noRedirect: true });
@@ -126,7 +133,7 @@ async function choose(next) {
   who = next;
   if (location.hash !== "#" + who) history.replaceState(null, "", "#" + who);
   paintPick();
-  await autoLogin([who]);
+  if (demoOn) await autoLogin([who]);
   load("right");
 }
 
@@ -137,14 +144,17 @@ $("#demo-all").addEventListener("click", async (e) => {
   const btn = e.currentTarget; setBusy(btn, true, "들어가는 중");
   try {
     const done = await demoLogin(["guardian", who]);
-    $("#msg").innerHTML = String(notice("demo", "데모 계정으로 들어갔어요", done.join(", ") + " — 데모 계정이에요. 실제 정보를 넣지 마세요."));
+    demoOn = true;
+    // 알림 상자를 따로 띄우면 두 화면이 작아져서, 머리말 안내 줄에 적는다(T045: 버튼이 유일한 로그인 길이 됐으므로)
+    $("#msg").innerHTML = "";
+    $("#note").innerHTML = String(html`<strong>데모 계정(${done.join(", ")})으로 들어갔어요. 실제 정보를 넣지 마세요.</strong> 새로고침하면 다시 로그아웃돼요.`);
     fit(); load();
   } catch (err) { showDemoErr(err); } finally { setBusy(btn, false); }
 });
 BM.api("GET", "/api/meta", undefined, { slot: "app", noRedirect: true }).then((m) => { if (m.test_notice) $("#teststrip").textContent = m.test_notice; }).catch(() => {});
 window.addEventListener("resize", fit);
 paintPick(); fit();
-autoLogin(["guardian", who]).then(() => load());
+(window.BMReset ? BMReset.reset({ force: true }).catch(() => false) : Promise.resolve(false)).then(() => load());
 </script>
 </body>
 </html>

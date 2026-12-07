@@ -1,0 +1,71 @@
+{
+ "mode": "demo-off",
+ "steps": [
+  {
+   "step": "정식 서버: demo-accounts 404",
+   "ok": true,
+   "detail": "404"
+  },
+  {
+   "step": "[guardian] 가입 201",
+   "ok": true,
+   "detail": "201"
+  },
+  {
+   "step": "[guardian] 새로고침해도 로그인 유지, 같은 주소",
+   "ok": true,
+   "detail": "/guardian/"
+  },
+  {
+   "step": "[app] 가입 201",
+   "ok": true,
+   "detail": "201"
+  },
+  {
+   "step": "[app] 새로고침해도 로그인 유지, 같은 주소",
+   "ok": true,
+   "detail": "/app/"
+  },
+  {
+   "step": "[시작] 새로고침해도 들어와 있는 계정 2개",
+   "ok": true,
+   "detail": "2"
+  },
+  {
+   "step": "[나란히] 정식 서버 첫 방문: 보호자 칸 로그인 유지",
+   "ok": true,
+   "detail": "/guardian/ | /?role=senior#/code/senior"
+  },
+  {
+   "step": "[나란히] 정식 서버 새로고침: 보호자 칸 로그인 유지",
+   "ok": true,
+   "detail": "/guardian/ | /?role=senior#/code/senior"
+  },
+  {
+   "step": "[나란히] 정식 서버 버튼 → '데모 로그인이 꺼져 있어요' 안내",
+   "ok": true,
+   "detail": ""
+  }
+ ],
+ "js_errors": [],
+ "api_status": {
+  "404 GET /api/auth/demo-accounts": 7,
+  "401 GET /api/me": 35
+ },
+ "pages": {
+  "off_guardian_after_reload": {
+   "scroll": [
+    390,
+    390
+   ],
+   "h_scroll": false
+  },
+  "off_app_after_reload": {
+   "scroll": [
+    390,
+    390
+   ],
+   "h_scroll": false
+  }
+ }
+}

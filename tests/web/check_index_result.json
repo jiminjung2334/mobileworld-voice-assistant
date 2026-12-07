@@ -113,12 +113,12 @@
   {
    "step": "보호자 로그인 → /guardian/",
    "ok": true,
-   "detail": "http://127.0.0.1:8669/guardian/"
+   "detail": "http://127.0.0.1:8672/guardian/"
   },
   {
    "step": "다른 역할 계정 → 그 역할 화면(/app/)",
    "ok": true,
-   "detail": "http://127.0.0.1:8669/app/"
+   "detail": "http://127.0.0.1:8672/app/"
   },
   {
    "step": "D37: 일반 로그인 화면에 가입 링크 없음",
@@ -153,7 +153,7 @@
   {
    "step": "가입(보호자) → /guardian/",
    "ok": true,
-   "detail": "http://127.0.0.1:8669/guardian/#/family/new"
+   "detail": "http://127.0.0.1:8672/guardian/#/family/new"
   },
   {
    "step": "틀린 가족 번호 → 안내 문구",
@@ -168,7 +168,7 @@
   {
    "step": "맞는 가족 번호 → /child/",
    "ok": true,
-   "detail": "http://127.0.0.1:8669/child/"
+   "detail": "http://127.0.0.1:8672/child/"
   },
   {
    "step": "데모 계정 목록",
@@ -178,7 +178,7 @@
   {
    "step": "데모 어르신으로 들어감 → /senior/",
    "ok": true,
-   "detail": "http://127.0.0.1:8669/senior/"
+   "detail": "http://127.0.0.1:8672/senior/"
   },
   {
    "step": "여러 역할 로그인 상태 → 이어서 하기 목록",
@@ -196,12 +196,17 @@
    "detail": ""
   },
   {
+   "step": "나란히 보기(D39): 첫 화면은 두 칸 로그아웃 — 보호자 로그인·어르신 가족 번호",
+   "ok": true,
+   "detail": "/?role=guardian#/login/guardian | /?role=senior#/code/senior"
+  },
+  {
    "step": "나란히 보기: 칸 2개(보호자·어르신), 음식점·일반 칸 없음",
    "ok": true,
    "detail": "/guardian/ | /senior/"
   },
   {
-   "step": "나란히 보기: 데모 자동 로그인 — 보호자·어르신 칸 화면 뜸",
+   "step": "나란히 보기: [데모 계정으로 두 화면 열기] → 보호자·어르신 칸 화면 뜸",
    "ok": true,
    "detail": ""
   },
@@ -243,7 +248,7 @@
  ],
  "js_errors": [],
  "api_status": {
-  "401 GET /api/me": 46,
+  "401 GET /api/me": 70,
   "401 POST /api/auth/login": 1,
   "401 POST /api/auth/invite/redeem": 1
  }

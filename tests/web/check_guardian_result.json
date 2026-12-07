@@ -224,7 +224,7 @@
   {
    "step": "가족 추가 → 가족 상세(연결 탭)",
    "ok": true,
-   "detail": "#/member/6?tab=link&setup=1"
+   "detail": "#/member/8?tab=link&setup=1"
   },
   {
    "step": "아이 유형별 설정 순서(허용 메뉴·알레르기·주문 시간)",
@@ -324,7 +324,7 @@
   {
    "step": "승인 → 결제 또는 주문 화면",
    "ok": true,
-   "detail": "#/order/ord_amZaTIozvMaHYX0Q"
+   "detail": "#/order/ord_ApQKR26vpLb0ABfF"
   },
   {
    "step": "어르신 도움 요청 → 보호자 홈에 보임",
@@ -349,7 +349,7 @@
   {
    "step": "어르신 대신 주문 넣기",
    "ok": true,
-   "detail": "#/pay/ord_TEUNI4KcfpjjICNX "
+   "detail": "#/pay/ord_5rNYrYTFzxOrXHrc "
   },
   {
    "step": "지출 탭: 숫자 타일",

@@ -60,3 +60,4 @@
 - T042 | P5 | frontend-engineer | 고령자 홈 추천 3개 한 화면(D36) | IN_PROGRESS | 1 |
 - T043 | P5 | frontend-engineer | 나란히 보기 2분할·시작 화면 사장님 진입(D37) | IN_PROGRESS | 1 |
 - T044 | P5 | frontend-engineer | 보호자·주문한 사람 양쪽 배달 현황(D38-2) | IN_PROGRESS | 1 |
+- T045 | P5 | frontend-engineer | 새로고침하면 로그아웃(시연 서버만, D39) | IN_PROGRESS | 1 |

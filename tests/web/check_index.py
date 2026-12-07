@@ -141,8 +141,12 @@ with sync_playwright() as p:
     sp = b.new_page(viewport={"width": 1440, "height": 900}); hook(sp)
     sp.goto(BASE + "/split.html"); sp.wait_for_timeout(5000)
     urls, sw2, boxes = split_state(sp)
+    # D39(T045): 자동 데모 로그인 없음 — 처음엔 두 칸 다 처음 화면(보호자 로그인 / 어르신 가족 번호), 버튼으로만 들어간다.
+    step("나란히 보기(D39): 첫 화면은 두 칸 로그아웃 — 보호자 로그인·어르신 가족 번호", urls == ["/?role=guardian#/login/guardian", "/?role=senior#/code/senior"], " | ".join(urls))
+    sp.click("#demo-all"); sp.wait_for_timeout(5000)
+    urls, sw2, boxes = split_state(sp)
     step("나란히 보기: 칸 2개(보호자·어르신), 음식점·일반 칸 없음", len(urls) == 2 and "/guardian/" in urls[0] and "/senior/" in urls[1] and sp.locator("#third, #f-third").count() == 0, " | ".join(urls))
-    step("나란히 보기: 데모 자동 로그인 — 보호자·어르신 칸 화면 뜸", frame_ok(sp, "/guardian/") and frame_ok(sp, "/senior/"))
+    step("나란히 보기: [데모 계정으로 두 화면 열기] → 보호자·어르신 칸 화면 뜸", frame_ok(sp, "/guardian/") and frame_ok(sp, "/senior/"))
     who_in = lambda slot: ((call(sp, "GET", "/api/me", None, slot=slot).get("data") or {}).get("user") or {}).get("display_name")
     gn, sn = who_in("guardian"), who_in("senior")
     step("나란히 보기: 칸별 데모 계정 = 이정민(보호자)·김순자(어르신)", gn == "이정민" and sn == "김순자", f"{gn}, {sn}")
@@ -164,6 +168,7 @@ with sync_playwright() as p:
     # 주소 #child 로 바로 열기(새 브라우저 상태)
     c2 = b.new_context(viewport={"width": 1440, "height": 900}, locale="ko-KR"); sp = c2.new_page(); hook(sp)
     sp.goto(BASE + "/split.html#child"); sp.wait_for_timeout(5000)
+    sp.click("#demo-all"); sp.wait_for_timeout(5000)
     urls, sw2, boxes = split_state(sp)
     step("주소 #child 로 열기 → 어린이 칸·토글 어린이", len(urls) == 2 and "/child/" in urls[1] and sp.locator("#pick [aria-pressed=true]").inner_text() == "어린이" and frame_ok(sp, "/child/"), " | ".join(urls))
     # 좁은 화면(폭 < 820): 위아래로 쌓기, 가로 스크롤 없음

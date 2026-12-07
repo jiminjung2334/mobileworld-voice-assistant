@@ -285,8 +285,9 @@ def main():
         fs_attr = page.evaluate("document.documentElement.dataset.fontScale")
         srv = ctx.request.get(BASE + "/api/ui-settings", headers={"X-BM-Slot": "senior"}).json()["ui_settings"]
         rec("흐름", "A 글자 크게 → 서버 저장", fs_attr == "lg" and abs(srv["font_scale"] - 1.25) < 0.01, f"html={fs_attr}, 서버 font_scale={srv['font_scale']}")
-        page.reload(); page.wait_for_load_state("networkidle")
-        rec("흐름", "A 새로고침 뒤 유지", page.evaluate("document.documentElement.dataset.fontScale") == "lg", page.evaluate("document.documentElement.dataset.fontScale"))
+        # D39(T045): 데모 로그인이 켜진 서버에서는 새로고침하면 로그아웃되므로, 다시 열기(보통 이동)로 서버 저장값이 유지되는지 본다.
+        page.goto(BASE + "/senior/"); page.wait_for_load_state("networkidle")
+        rec("흐름", "A 다시 열어도 유지", page.evaluate("document.documentElement.dataset.fontScale") == "lg", page.evaluate("document.documentElement.dataset.fontScale"))
         page.goto(BASE + "/senior/#settings"); page.wait_for_selector("text=버튼 크기")
         page.locator('[data-k="font_scale"][data-v="1.5"]').click(); page.wait_for_timeout(500)
         page.locator('[data-k="button_scale"][data-v="1.47"]').click(); page.wait_for_timeout(500)
