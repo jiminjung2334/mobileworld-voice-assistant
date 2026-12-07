@@ -57,3 +57,4 @@
 .sr-step__time { font-size: var(--bm-fs-caption); font-weight: 600; color: var(--bm-c-text-sub); font-variant-numeric: tabular-nums; }
 .bm-step.is-current .sr-step__time { color: inherit; }
 .sr-section--busy .sr-row__reason { display: none; }
+

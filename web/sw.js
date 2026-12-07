@@ -2,7 +2,7 @@
  * - 화면 껍데기(HTML·CSS·JS·아이콘)만 저장해 두고, 연결이 끊기면 "오프라인 안내 화면"을 보인다.
  * - /api/ 응답(주문·결제·한도·개인정보)은 절대 저장하지 않는다. 늘 서버에 묻는다(판단은 서버가 한다).
  * - 화면 파일은 "네트워크 먼저, 안 되면 저장본" — 개발 중 바뀐 화면이 바로 보이게. */
-const VERSION = "bm-v6-shell-3";   // T045(D39): session-guard.js·화면 HTML 바뀜
+const VERSION = "bm-v6-shell-4";   // D40: 어르신 카드 가격 배달비 포함
 const SHELL = [
   "/", "/index.html", "/manifest.webmanifest",
   "/shared/tokens.css", "/shared/components.css", "/shared/api.js", "/shared/session-guard.js", "/shared/icons/sprite.svg", "/shared/brand/logo-mark.svg",

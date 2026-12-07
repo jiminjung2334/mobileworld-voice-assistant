@@ -122,8 +122,8 @@
     return `<button type="button" class="bm-menu-card sr-row" data-act="pick" data-src="${src}" data-idx="${idx}">
       ${photo(...imgOf(m), "bm-menu-card__photo sr-row__photo")}
       <span class="bm-menu-card__text sr-row__text"><span class="bm-menu-card__name">${esc(m.name)}</span>
-        <span class="bm-price">${won(m.price)}</span>
-        <span class="sr-row__store"><span class="bm-sub">${esc(store)}</span>${m.restaurant && m.restaurant.is_demo && !/데모/.test(store) ? demoBadge(m.restaurant) : ""}</span></span>
+        <span class="bm-price">${m.total_preview && m.total_preview.total_amount != null ? won(m.total_preview.total_amount) : won(m.price)}</span>
+        <span class="sr-row__store"><span class="bm-sub">${m.total_preview && m.total_preview.total_amount != null ? "배달비 포함 가격" : esc(store)}</span>${m.restaurant && m.restaurant.is_demo && !/데모/.test(store) ? demoBadge(m.restaurant) : ""}</span></span>
       ${ic("chevron-right").replace('class="bm-icon"', 'class="bm-icon bm-menu-card__chev"')}
       ${m.reason ? `<span class="bm-sub sr-reason sr-row__reason">${ic(/★|별점|좋아했/.test(m.reason) ? "star" : "check")}<span>${esc(m.reason)}</span></span>` : ""}</button>`;
   }
